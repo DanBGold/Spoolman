@@ -1,0 +1,57 @@
+# DanBGold-mods
+
+My modifications to [Spoolman](https://github.com/Donkie/Spoolman) **v0.27.1**, kept on the
+`DanBGold-mods` branch. Everything else is unchanged from upstream. All features are in the new
+web interface (`client_v2`); the server changes are backwards compatible, and new settings default
+to off or to upstream behaviour.
+
+## New features
+
+### Reports tab – table report generator
+A **Report Designer** modelled on the Label Designer, with saved designs (stored on the server).
+
+- Reports of **spools**, **filaments** (with spool counts and gram totals) or **vendors**.
+- Any built-in or extra field as a column, with its own header, alignment, width and a summary
+  (sum, average, min, max, count).
+- **Filters**, optional archived spools, up to three nested **group** levels with **subtotals**, a
+  grand total, sorting, and an optional page break per group.
+- **Header and footer**: title, subtitle, date, item count, footer text, "Page X of Y".
+- Paper size, orientation, font size, margins and row shading.
+- Live preview, **Print / Save as PDF**, **Excel (.xlsx)** and **CSV** export. Colour swatches
+  print and show as filled cells in Excel; **hex colour codes are always exported as text** (so
+  `000000` or `098647` never turn into numbers).
+- Warns before discarding unsaved changes; picking the current report reloads it; **clicking a row
+  in the preview opens that spool/filament/vendor in the Library** in a new tab.
+
+### Spool locations built from extra fields
+- Settings → General: **Use extra fields for location** and **Location Separator**.
+- Spool extra fields get a **Location** checkbox. With the switch on, a spool's location is built
+  from those fields in order (e.g. Room `A`, Rack `1`, Shelf `2` with `:` → `A:1:2`), is
+  recomputed whenever the spool is created or edited, and is read-only in the UI.
+- Turning the switch on offers to update every spool's location at once
+  (`POST /api/v1/location/apply-extra-fields`).
+
+### Filament transmission distance (TD)
+- New filament field **TD** (HueForge transmission distance), **0.0 = solid** to **100.0 =
+  transparent**, shown in the colour editor **between the hex code and the opacity**, with a
+  slider like the opacity one. Available in the API (`td`) and as a report column.
+  Adds database migration `7d3e2a91c4b5` (one nullable column).
+
+### Label Designer
+- **Metric / Imperial units switch**: every length (label size, element positions and sizes, fonts,
+  paper, margins, spacing) can be shown and entered in mm or inches. Designs are still stored in mm.
+- Spool search for printing now returns **every match** (it stopped at 20); the `/search`
+  endpoint's maximum `limit` is raised from 100 to 1000.
+- Title capitalised to "Label Designer".
+
+## Fixes
+- **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
+  browsers stop showing the previous version after an update.
+- **iPhone Home Screen app**: the top bar (including the scan button) no longer sits under the
+  status bar; the footer, mobile detail sheet and messages stay clear of the home indicator.
+
+## Running it
+Build the client (`client_v2`: `npm ci && npm run build`; legacy `client`: `npm ci && npm run
+build`), then `docker build -t spoolman-danbgold .` and use that image in place of
+`ghcr.io/donkie/spoolman` in `docker-compose.yml`. For the phone camera (QR scan button) Spoolman
+must be served over HTTPS, e.g. behind a Caddy reverse proxy with `tls internal`.
