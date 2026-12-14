@@ -49,7 +49,9 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
-		padding: 6px 18px;
+		/* Clear of the home indicator / landscape notch on iPhone (0 elsewhere). */
+		padding: 6px max(18px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px))
+			max(18px, env(safe-area-inset-left, 0px));
 		background: var(--surface);
 		border-top: 1px solid var(--border);
 		font-size: 11.5px;
@@ -95,7 +97,8 @@
 
 	@media (max-width: 560px) {
 		.footer {
-			padding: 6px 12px;
+			padding: 6px max(12px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px))
+				max(12px, env(safe-area-inset-left, 0px));
 		}
 		.sponsor {
 			font-size: 0;

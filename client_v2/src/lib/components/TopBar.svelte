@@ -82,8 +82,13 @@
 </header>
 
 <style>
+	/* Installed as an iPhone/iPad Home Screen app the page runs edge to edge under a
+	   see-through status bar (viewport-fit=cover + black-translucent in app.html), so
+	   keep the bar's contents below the clock/signal icons and clear of the notch in
+	   landscape. env() is 0 in a normal browser tab. */
 	.topbar {
 		flex: none;
+		padding-top: env(safe-area-inset-top, 0px);
 		background: var(--surface);
 		border-bottom: 1px solid var(--border);
 	}
@@ -91,7 +96,7 @@
 		display: flex;
 		align-items: center;
 		gap: 20px;
-		padding: 0 18px;
+		padding: 0 max(18px, env(safe-area-inset-right, 0px)) 0 max(18px, env(safe-area-inset-left, 0px));
 	}
 	.row.primary {
 		height: var(--topbar-h);

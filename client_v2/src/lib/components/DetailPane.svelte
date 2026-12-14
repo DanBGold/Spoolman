@@ -207,6 +207,8 @@
 			bottom: 0;
 			z-index: 21;
 			max-height: 88%;
+			/* Keep the sheet's last row above the iPhone home indicator. */
+			padding-bottom: env(safe-area-inset-bottom, 0px);
 			background: var(--bg);
 			border-top: 1px solid var(--border);
 			border-radius: 20px 20px 0 0;

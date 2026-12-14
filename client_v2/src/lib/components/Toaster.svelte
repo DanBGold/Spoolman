@@ -38,7 +38,8 @@
 	.toaster {
 		position: fixed;
 		right: 18px;
-		bottom: 46px;
+		/* Above the footer, which grows by the iPhone home-indicator inset. */
+		bottom: calc(46px + env(safe-area-inset-bottom, 0px));
 		z-index: 3500;
 		display: flex;
 		flex-direction: column;
@@ -76,7 +77,7 @@
 		.toaster {
 			left: 12px;
 			right: 12px;
-			bottom: 12px;
+			bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 			align-items: stretch;
 		}
 		.toast {
