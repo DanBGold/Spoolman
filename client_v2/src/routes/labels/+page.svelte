@@ -7,6 +7,7 @@
 	import { labelDesigns } from '$lib/stores/labelDesigns.svelte';
 	import { setDesignKind, type LabelDesign } from '$lib/labels/types';
 	import * as m from '$lib/paraglide/messages';
+	import { settings } from '$lib/stores/settings.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	// Spool ids to pre-select in the print tab (deep-link, e.g. /labels?spools=1,2).
@@ -141,6 +142,19 @@
 					>
 				</div>
 				<span class="type-hint">{m['labels.typeHint']()}</span>
+				<span class="type-label">{m['labels.units']()}</span>
+				<div class="seg" role="group" aria-label={m['labels.units']()}>
+					<button
+						class:active={settings.labelUnits === 'metric'}
+						aria-pressed={settings.labelUnits === 'metric'}
+						onclick={() => void settings.setLabelUnits('metric')}>{m['labels.unitsMetric']()}</button
+					>
+					<button
+						class:active={settings.labelUnits === 'imperial'}
+						aria-pressed={settings.labelUnits === 'imperial'}
+						onclick={() => void settings.setLabelUnits('imperial')}>{m['labels.unitsImperial']()}</button
+					>
+				</div>
 			</div>
 
 			<div class="tabs">

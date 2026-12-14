@@ -2,7 +2,7 @@
 	import type { LabelElement, ElementType, LabelKind } from '$lib/labels/types';
 	import type { PlaceholderGroup } from '$lib/labels/template';
 	import { qrTemplate, defaultUrlTemplate } from '$lib/labels/qr';
-	import NumberInput from '../NumberInput.svelte';
+	import LengthInput from './LengthInput.svelte';
 	import * as m from '$lib/paraglide/messages';
 
 	interface Props {
@@ -50,18 +50,16 @@
 
 		<div class="row2">
 			<label
-				>{m['labels.xMm']()}<NumberInput
+				>{m['labels.xMm']()}<LengthInput
 					dense
-					unit="mm"
 					step={0.5}
 					value={el.x}
 					onchange={(v) => update({ x: v })}
 				/></label
 			>
 			<label
-				>{m['labels.yMm']()}<NumberInput
+				>{m['labels.yMm']()}<LengthInput
 					dense
-					unit="mm"
 					step={0.5}
 					value={el.y}
 					onchange={(v) => update({ y: v })}
@@ -71,9 +69,8 @@
 
 		{#if el.type === 'qr'}
 			<label
-				>{m['labels.sizeMm']()}<NumberInput
+				>{m['labels.sizeMm']()}<LengthInput
 					dense
-					unit="mm"
 					step={0.5}
 					min={5}
 					value={el.size}
@@ -122,9 +119,8 @@
 		{:else if el.type === 'text'}
 			<div class="row2">
 				<label
-					>{m['labels.widthMm']()}<NumberInput
+					>{m['labels.widthMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.5}
 						min={2}
 						value={el.w}
@@ -132,9 +128,8 @@
 					/></label
 				>
 				<label
-					>{m['labels.fontMm']()}<NumberInput
+					>{m['labels.fontMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.25}
 						min={1}
 						value={el.fontSize}
@@ -207,9 +202,8 @@
 		{:else if el.type === 'swatch'}
 			<div class="row2">
 				<label
-					>{m['labels.widthMm']()}<NumberInput
+					>{m['labels.widthMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.5}
 						min={2}
 						value={el.w}
@@ -217,9 +211,8 @@
 					/></label
 				>
 				<label
-					>{m['labels.heightMm']()}<NumberInput
+					>{m['labels.heightMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.5}
 						min={2}
 						value={el.h}
@@ -228,9 +221,8 @@
 				>
 			</div>
 			<label
-				>{m['labels.cornerRadiusMm']()}<NumberInput
+				>{m['labels.cornerRadiusMm']()}<LengthInput
 					dense
-					unit="mm"
 					step={0.5}
 					min={0}
 					value={el.radius}
@@ -241,9 +233,8 @@
 		{:else if el.type === 'rect'}
 			<div class="row2">
 				<label
-					>{m['labels.widthMm']()}<NumberInput
+					>{m['labels.widthMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.5}
 						min={1}
 						value={el.w}
@@ -251,9 +242,8 @@
 					/></label
 				>
 				<label
-					>{m['labels.heightMm']()}<NumberInput
+					>{m['labels.heightMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.5}
 						min={1}
 						value={el.h}
@@ -263,9 +253,8 @@
 			</div>
 			<div class="row2">
 				<label
-					>{m['labels.radiusMm']()}<NumberInput
+					>{m['labels.radiusMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.5}
 						min={0}
 						value={el.radius}
@@ -273,9 +262,8 @@
 					/></label
 				>
 				<label
-					>{m['labels.strokeMm']()}<NumberInput
+					>{m['labels.strokeMm']()}<LengthInput
 						dense
-						unit="mm"
 						step={0.1}
 						min={0}
 						value={el.strokeWidth}

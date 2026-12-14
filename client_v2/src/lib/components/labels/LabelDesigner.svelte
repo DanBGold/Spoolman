@@ -1,7 +1,7 @@
 <script lang="ts">
 	import LabelCanvas from './LabelCanvas.svelte';
 	import ElementInspector from './ElementInspector.svelte';
-	import NumberInput from '../NumberInput.svelte';
+	import LengthInput from './LengthInput.svelte';
 	import { labelKind, type LabelDesign, type LabelElement } from '$lib/labels/types';
 	import { getPlaceholderGroups, type LabelBinding } from '$lib/labels/template';
 	import { fields } from '$lib/stores/fields.svelte';
@@ -183,9 +183,8 @@
 
 		<div class="p-head">{m['printing.generic.dimensions']()}</div>
 		<label class="sz"
-			>{m['labels.wMm']()}<NumberInput
+			>{m['labels.wMm']()}<LengthInput
 				dense
-				unit="mm"
 				min={5}
 				step={0.5}
 				value={design.label.w}
@@ -193,9 +192,8 @@
 			/></label
 		>
 		<label class="sz"
-			>{m['labels.hMm']()}<NumberInput
+			>{m['labels.hMm']()}<LengthInput
 				dense
-				unit="mm"
 				min={5}
 				step={0.5}
 				value={design.label.h}

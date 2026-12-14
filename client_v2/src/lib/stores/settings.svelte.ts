@@ -15,6 +15,8 @@ class Settings {
 	/** Spool locations are built from the spool extra fields flagged "Location". */
 	locationFromExtraFields = $state(false);
 	locationSeparator = $state(' - ');
+	/** Label designer units: lengths are stored in mm, shown in mm or inches. */
+	labelUnits = $state<'metric' | 'imperial'>('metric');
 	lowThreshold = $state(150);
 	loaded = $state(false);
 
@@ -31,6 +33,7 @@ class Settings {
 			this.baseUrl = parseSetting(s.base_url, '');
 			this.locationFromExtraFields = parseSetting(s.location_from_extra_fields, false);
 			this.locationSeparator = parseSetting(s.location_separator, ' - ');
+			this.labelUnits = parseSetting<string>(s.label_units, 'metric') === 'imperial' ? 'imperial' : 'metric';
 		} catch (e) {
 			console.error('Failed to load settings', e);
 		} finally {
@@ -57,6 +60,10 @@ class Settings {
 	async setLocationSeparator(v: string) {
 		this.locationSeparator = v;
 		await setSetting('location_separator', v);
+	}
+	async setLabelUnits(v: 'metric' | 'imperial') {
+		this.labelUnits = v;
+		await setSetting('label_units', v);
 	}
 	/** Rebuild every spool's location from its extra fields now; returns how many changed. */
 	async applyLocationsFromExtraFields(): Promise<number> {

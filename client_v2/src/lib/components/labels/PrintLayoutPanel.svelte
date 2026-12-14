@@ -3,6 +3,8 @@
 	import Button from '$components/Button.svelte';
 	import Pagination from '$components/Pagination.svelte';
 	import NumberInput from '../NumberInput.svelte';
+	import LengthInput from './LengthInput.svelte';
+	import { formatSize } from '$lib/labels/units';
 	import LabelCanvas from './LabelCanvas.svelte';
 	import { labelKind, type LabelKind, type LabelDesign } from '$lib/labels/types';
 	import type { LabelBinding } from '$lib/labels/template';
@@ -506,17 +508,15 @@
 			{#if layout.paper === 'custom'}
 				<div class="row2">
 					<label class="fld"
-						>{m['labels.widthMm']()}<NumberInput
+						>{m['labels.widthMm']()}<LengthInput
 							dense
-							unit="mm"
 							value={layout.custom.w}
 							onchange={(v) => (layout.custom = { ...layout.custom, w: v })}
 						/></label
 					>
 					<label class="fld"
-						>{m['labels.heightMm']()}<NumberInput
+						>{m['labels.heightMm']()}<LengthInput
 							dense
-							unit="mm"
 							value={layout.custom.h}
 							onchange={(v) => (layout.custom = { ...layout.custom, h: v })}
 						/></label
@@ -527,7 +527,7 @@
 			<div class="row2">
 				<div class="fld">
 					{m['labels.labelSize']()}
-					<div class="ro">{design.label.w} × {design.label.h} mm</div>
+					<div class="ro">{formatSize(design.label.w, design.label.h, settings.labelUnits)}</div>
 					<button type="button" class="linkbtn" onclick={fitLabelWidth} title={m['labels.fitWidthHint']()}
 						>{m['labels.fitWidth']()}</button
 					>
@@ -543,17 +543,15 @@
 			</div>
 			<div class="row2">
 				<label class="fld"
-					>{m['printing.generic.horizontalSpacing']()}<NumberInput
+					>{m['printing.generic.horizontalSpacing']()}<LengthInput
 						dense
-						unit="mm"
 						value={layout.spacing.h}
 						onchange={(v) => (layout.spacing = { ...layout.spacing, h: v })}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.verticalSpacing']()}<NumberInput
+					>{m['printing.generic.verticalSpacing']()}<LengthInput
 						dense
-						unit="mm"
 						value={layout.spacing.v}
 						onchange={(v) => (layout.spacing = { ...layout.spacing, v: v })}
 					/></label
@@ -563,37 +561,33 @@
 			<p class="help">{m['printing.generic.helpMargin']()}</p>
 			<div class="row4">
 				<label class="fld"
-					>{m['printing.generic.marginTop']()}<NumberInput
+					>{m['printing.generic.marginTop']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.margin.t}
 						onchange={(v) => setMargin('t', v)}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.marginBottom']()}<NumberInput
+					>{m['printing.generic.marginBottom']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.margin.b}
 						onchange={(v) => setMargin('b', v)}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.marginLeft']()}<NumberInput
+					>{m['printing.generic.marginLeft']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.margin.l}
 						onchange={(v) => setMargin('l', v)}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.marginRight']()}<NumberInput
+					>{m['printing.generic.marginRight']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.margin.r}
 						onchange={(v) => setMargin('r', v)}
 					/></label
@@ -603,37 +597,33 @@
 			<p class="help">{m['printing.generic.helpPrinterMargin']()}</p>
 			<div class="row4">
 				<label class="fld"
-					>{m['printing.generic.printerMarginTop']()}<NumberInput
+					>{m['printing.generic.printerMarginTop']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.safe.t}
 						onchange={(v) => setSafe('t', v)}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.printerMarginBottom']()}<NumberInput
+					>{m['printing.generic.printerMarginBottom']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.safe.b}
 						onchange={(v) => setSafe('b', v)}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.printerMarginLeft']()}<NumberInput
+					>{m['printing.generic.printerMarginLeft']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.safe.l}
 						onchange={(v) => setSafe('l', v)}
 					/></label
 				>
 				<label class="fld"
-					>{m['printing.generic.printerMarginRight']()}<NumberInput
+					>{m['printing.generic.printerMarginRight']()}<LengthInput
 						dense
 						min={0}
-						unit="mm"
 						value={layout.safe.r}
 						onchange={(v) => setSafe('r', v)}
 					/></label
@@ -684,7 +674,9 @@
 				>
 			</div>
 			<div class="grid-info">
-				{m['labels.onePerLabel']({ w: design.label.w, h: design.label.h })}
+				{m['labels.onePerLabelSize']({
+					size: formatSize(design.label.w, design.label.h, settings.labelUnits)
+				})}
 			</div>
 		{:else}
 			<!-- File export has no page geometry to configure: the file *is* the label.
