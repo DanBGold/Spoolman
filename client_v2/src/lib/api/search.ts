@@ -67,7 +67,9 @@ function mapVendorHit(m: Json): SearchMatch<Vendor> {
 export async function searchAll(
 	query: string,
 	threshold: number,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	/** Max results per category; the server's default (20) suits the search box. */
+	limit?: number
 ): Promise<SearchResults> {
 	const q = query.trim();
 	if (!q) return EMPTY;
@@ -77,7 +79,8 @@ export async function searchAll(
 		{
 			q,
 			color_similarity_threshold: threshold,
-			spools_per_filament: SPOOLS_PER_FILAMENT
+			spools_per_filament: SPOOLS_PER_FILAMENT,
+			...(limit !== undefined ? { limit } : {})
 		},
 		signal
 	);

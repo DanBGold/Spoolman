@@ -53,6 +53,9 @@
 	// Color-similarity threshold for the search (a query like "#ff0000" or "red"
 	// also runs a color match); matches the value used by the library picker.
 	const COLOR_THRESHOLD = 20;
+	// Printing labels means "every match", not the search box's top few: ask the
+	// server for up to its maximum instead of its default of 20 per category.
+	const SEARCH_LIMIT = 1000;
 
 	// IDs of the current page, of the recently added spools, and of the current
 	// search result (null when not searching). All index into the reactive inventory
@@ -181,7 +184,7 @@
 	});
 	async function runSearch(kind: LabelKind, q: string, signal: AbortSignal) {
 		try {
-			const { spools, filaments } = await searchAll(q, COLOR_THRESHOLD, signal);
+			const { spools, filaments } = await searchAll(q, COLOR_THRESHOLD, signal, SEARCH_LIMIT);
 			if (signal.aborted) return;
 			if (kind === 'filament') {
 				resultFIds = filaments.map((m) => m.entity.id);
@@ -197,7 +200,7 @@
 				const page = await spoolSource.listSpools({
 					filters: { filament: filamentIds },
 					sort: [{ field: 'id', dir: 'desc' }],
-					limit: 200,
+					limit: SEARCH_LIMIT,
 					offset: 0,
 					lowThreshold: settings.lowThreshold,
 					signal

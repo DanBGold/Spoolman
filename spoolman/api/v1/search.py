@@ -79,7 +79,8 @@ async def search_endpoint(
             title="Limit",
             description="Maximum number of results per category (spools, filaments, vendors).",
             ge=1,
-            le=100,
+            # High enough for the label designer to pull every matching spool to print.
+            le=1000,
         ),
     ] = 20,
     allow_archived: Annotated[

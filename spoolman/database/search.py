@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 # bias for an inventory that grows over time -- a spool you just added is the one you
 # are most likely searching for. Ranking below still re-sorts the survivors by match
 # quality, so this only decides *which* rows get ranked, not their final order.
+# A caller asking for more results than this (the label designer) widens it to its limit.
 _CANDIDATE_CAP = 200
 
 # Upper bound on how many whitespace-separated terms we honor, so a pathological
@@ -233,7 +234,7 @@ async def _search_spools(
         )
         .options(*load)
         .order_by(models.Spool.id.desc())
-        .limit(_CANDIDATE_CAP)
+        .limit(max(_CANDIDATE_CAP, limit))
     )
     if not allow_archived:
         # archived is nullable with a default of false, so match both false and null
@@ -314,7 +315,7 @@ async def _search_filaments(
         )
         .options(*load)
         .order_by(models.Filament.id.desc())
-        .limit(_CANDIDATE_CAP)
+        .limit(max(_CANDIDATE_CAP, limit))
     )
     rows = (await db.execute(stmt)).unique().scalars().all()
 
@@ -440,7 +441,7 @@ async def _search_vendors(db: AsyncSession, terms: list[str], limit: int) -> lis
             ),
         )
         .order_by(models.Vendor.id.desc())
-        .limit(_CANDIDATE_CAP)
+        .limit(max(_CANDIDATE_CAP, limit))
     )
     rows = (await db.execute(stmt)).unique().scalars().all()
 
