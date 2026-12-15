@@ -139,6 +139,13 @@ export interface PrintLayout {
 	 * the driver resample, which is the usual cause of blurry QR codes.
 	 */
 	dpi: number;
+	/**
+	 * Black & white for thermal label printers: each label is drawn at `dpi` with
+	 * every dot pure black or white. Thermal printers can't print grey, so the
+	 * smoothed (grey) edges of normally drawn text get dithered into speckle at
+	 * their low resolution; thresholding them here keeps text and QR codes crisp.
+	 */
+	monochrome: boolean;
 	paper: PaperName;
 	/** Used when `paper === 'custom'`, in mm. */
 	custom: { w: number; h: number };
@@ -176,6 +183,7 @@ export const DEFAULT_LAYOUT: PrintLayout = {
 	mode: 'sheet',
 	exportFormat: DEFAULT_EXPORT_FORMAT,
 	dpi: 300,
+	monochrome: false,
 	paper: 'A4',
 	custom: { w: 50, h: 25 },
 	landscape: false,

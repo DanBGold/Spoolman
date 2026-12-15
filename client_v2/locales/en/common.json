@@ -294,6 +294,8 @@
     "labels.modeImage": "Files",
     "labels.modeLabel": "Label printer",
     "labels.modeSheet": "Sheet (tile)",
+    "labels.monochrome": "Black & white (thermal printer)",
+    "labels.monochromeHint": "Every dot prints pure black or white, drawn at the resolution above — set it to your printer's (203 dpi for a Zebra GK420d) for the sharpest text and QR codes.",
     "labels.new": "New",
     "labels.newText": "New text",
     "labels.noDesignsOption": "No designs yet",

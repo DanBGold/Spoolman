@@ -517,6 +517,13 @@
 			/></label
 		>
 		<p class="help">{m['labels.dpiHint']()}</p>
+		<label class="check-row">
+			<input type="checkbox" bind:checked={layout.monochrome} />
+			{m['labels.monochrome']()}
+		</label>
+		{#if layout.monochrome}
+			<p class="help">{m['labels.monochromeHint']()}</p>
+		{/if}
 
 		{#if layout.mode === 'sheet'}
 			<p class="help">{m['printing.generic.description']()}</p>
@@ -1005,5 +1012,13 @@
 		gap: 8px;
 		margin-top: auto;
 		padding-top: 8px;
+	}
+	.check-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 12.5px;
+		margin-top: 6px;
+		cursor: pointer;
 	}
 </style>

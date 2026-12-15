@@ -27,12 +27,34 @@ export function resolveDpi(layout: Pick<PrintLayout, 'dpi'>): number {
 }
 
 /** Rasterize one label (bound to a spool) to a PNG data URL at the given DPI. */
+/** Grey level (0-255) at or below which a dot prints black in monochrome mode. A
+ * little above the midpoint, so thin strokes keep their weight instead of thinning. */
+export const MONO_CUTOFF = 160;
+
+/**
+ * Turn RGBA pixels into pure black/white in place (luminance at or below `cutoff`
+ * becomes black, anything else white, fully opaque).
+ */
+export function thresholdToMono(data: Uint8ClampedArray, cutoff = MONO_CUTOFF): void {
+	for (let i = 0; i < data.length; i += 4) {
+		// Composite over white first so transparent pixels count as paper.
+		const a = data[i + 3] / 255;
+		const r = data[i] * a + 255 * (1 - a);
+		const g = data[i + 1] * a + 255 * (1 - a);
+		const b = data[i + 2] * a + 255 * (1 - a);
+		const v = 0.299 * r + 0.587 * g + 0.114 * b <= cutoff ? 0 : 255;
+		data[i] = data[i + 1] = data[i + 2] = v;
+		data[i + 3] = 255;
+	}
+}
+
 export function renderLabelDataUrl(
 	design: LabelDesign,
 	binding: LabelBinding,
 	baseUrl: string,
 	logoImage: HTMLImageElement | null,
-	dpi: number = DEFAULT_DPI
+	dpi: number = DEFAULT_DPI,
+	monochrome = false
 ): string {
 	const pxPerMm = pxPerMmForDpi(dpi);
 	const width = design.label.w * pxPerMm;
@@ -90,7 +112,19 @@ export function renderLabelDataUrl(
 	stage.add(layer);
 	layer.draw();
 
-	const url = stage.toDataURL({ pixelRatio: 1, mimeType: 'image/png' });
+	let url: string;
+	if (monochrome) {
+		const canvas = stage.toCanvas({ pixelRatio: 1 });
+		const ctx = canvas.getContext('2d');
+		if (ctx) {
+			const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+			thresholdToMono(img.data);
+			ctx.putImageData(img, 0, 0);
+		}
+		url = canvas.toDataURL('image/png');
+	} else {
+		url = stage.toDataURL({ pixelRatio: 1, mimeType: 'image/png' });
+	}
 	stage.destroy();
 	container.remove();
 	return url;
@@ -128,7 +162,7 @@ interface PrintJob {
 async function renderItems({ design, bindings, layout, baseUrl }: PrintJob): Promise<(string | null)[]> {
 	const logoImage = await getLogoImage().catch(() => null);
 	const dpi = resolveDpi(layout);
-	const urls = bindings.map((b) => renderLabelDataUrl(design, b, baseUrl, logoImage, dpi));
+	const urls = bindings.map((b) => renderLabelDataUrl(design, b, baseUrl, logoImage, dpi, layout.monochrome));
 	const items: (string | null)[] = [];
 	for (const url of urls) for (let c = 0; c < Math.max(1, layout.copies); c++) items.push(url);
 	return items;
@@ -144,7 +178,7 @@ export async function buildLabelPrintDocument(job: PrintJob): Promise<string> {
 	const { design, layout } = job;
 	const items = await renderItems(job);
 	const root = document.createElement('div');
-	root.className = 'label-print-root';
+	root.className = layout.monochrome ? 'label-print-root mono' : 'label-print-root';
 	let size: string;
 	if (layout.mode === 'label') {
 		buildLabelPages(root, items, design);
@@ -158,7 +192,9 @@ export async function buildLabelPrintDocument(job: PrintJob): Promise<string> {
 		`@page { size: ${size}; margin: 0; } ` +
 		'html, body { margin: 0; padding: 0; background: #fff; } ' +
 		'.label-print-page { page-break-after: always; break-after: page; } ' +
-		'.label-print-page:last-child { page-break-after: auto; break-after: auto; }';
+		'.label-print-page:last-child { page-break-after: auto; break-after: auto; } ' +
+		// Black & white labels are drawn dot-for-dot: scale without smoothing.
+		'.mono img { image-rendering: pixelated; }';
 	return (
 		'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Spoolman labels</title>' +
 		`<style>${css}</style></head><body>${root.outerHTML}</body></html>`
@@ -176,7 +212,7 @@ export async function printLabels(job: PrintJob): Promise<void> {
 	const items = await renderItems(job);
 
 	const root = document.createElement('div');
-	root.className = 'label-print-root';
+	root.className = layout.monochrome ? 'label-print-root mono' : 'label-print-root';
 
 	const style = document.createElement('style');
 	if (layout.mode === 'label') {
@@ -253,7 +289,7 @@ export async function exportLabels({ design, bindings, layout, baseUrl }: PrintJ
 	const files: ExportedFile[] = [];
 	for (const b of bindings) {
 		const name = `spoolman-${kind}-label-${kind === 'filament' ? b.filament?.id : b.spool?.id}`;
-		const dataUrl = renderLabelDataUrl(design, b, baseUrl, logoImage, dpi);
+		const dataUrl = renderLabelDataUrl(design, b, baseUrl, logoImage, dpi, layout.monochrome);
 		const rendered: RenderedLabel = {
 			name,
 			dataUrl,
@@ -391,6 +427,7 @@ function pageCss(size: string): string {
 			.label-print-root { display: block !important; }
 			.label-print-page { page-break-after: always; break-after: page; }
 			.label-print-page:last-child { page-break-after: auto; break-after: auto; }
+			.label-print-root.mono img { image-rendering: pixelated; }
 		}
 	`;
 }

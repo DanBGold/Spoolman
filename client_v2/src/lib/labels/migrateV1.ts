@@ -129,6 +129,7 @@ function mapLayout(ps: V1PrintSettings): PrintLayout {
 		// v1 had no DPI setting and could only export PNG, so migrated designs start
 		// at the defaults for both.
 		dpi: DEFAULT_LAYOUT.dpi,
+		monochrome: false,
 		exportFormat: DEFAULT_LAYOUT.exportFormat,
 		paper,
 		custom,
