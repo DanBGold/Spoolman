@@ -4,10 +4,51 @@ import { getPrintStatus, printErrorMessage, printOnServer, type PrintStatus } fr
 import { toasts } from '$lib/stores/toasts.svelte';
 import * as m from '$lib/paraglide/messages';
 
+/** Where Print sends a job: this device's own print dialog, or a printer on the server. */
+export const SYSTEM_PRINT = 'system';
+const TARGET_KEY = 'spoolman.printTarget';
+
+function readTarget(): string {
+	try {
+		return localStorage.getItem(TARGET_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
+
 class ServerPrinter {
 	status = $state<PrintStatus | null>(null);
 	sending = $state(false);
+	/** This device's last choice: SYSTEM_PRINT, a server printer name, or '' (server default). */
+	#chosen = $state(readTarget());
 	#loading: Promise<void> | null = null;
+
+	/**
+	 * The print target in effect: the device's last choice while it still exists, else the
+	 * server's configured printer, else this device's print dialog.
+	 */
+	get target(): string {
+		const s = this.status;
+		const names = s?.available ? s.printers.map((p) => p.name) : [];
+		if (this.#chosen === SYSTEM_PRINT) return SYSTEM_PRINT;
+		if (this.#chosen && names.includes(this.#chosen)) return this.#chosen;
+		if (s?.available && s.printer) return s.printer;
+		return SYSTEM_PRINT;
+	}
+
+	set target(v: string) {
+		this.#chosen = v;
+		try {
+			localStorage.setItem(TARGET_KEY, v);
+		} catch {
+			// Storage unavailable (private mode): the choice lasts for this visit only.
+		}
+	}
+
+	/** Server printers to offer (only when printing on the server works). */
+	get options() {
+		return this.status?.available ? this.status.printers : [];
+	}
 
 	/** The printer jobs go to, when printing is available. */
 	get printer() {
@@ -38,10 +79,10 @@ class ServerPrinter {
 	 * Print a self-contained HTML document on the server's printer, with a toast for the
 	 * outcome. Returns whether the job was accepted.
 	 */
-	async print(html: string, title: string): Promise<boolean> {
+	async print(html: string, title: string, printer?: string): Promise<boolean> {
 		this.sending = true;
 		try {
-			const r = await printOnServer(html, title);
+			const r = await printOnServer(html, title, 1, printer);
 			const name = this.status?.printers.find((p) => p.name === r.printer)?.description || r.printer;
 			toasts.success(m['printing.sent']({ printer: name, job: String(r.job_id) }));
 			return true;

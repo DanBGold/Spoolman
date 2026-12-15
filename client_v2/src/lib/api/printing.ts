@@ -30,8 +30,13 @@ export function getPrintStatus(signal?: AbortSignal): Promise<PrintStatus> {
 }
 
 /** Render a self-contained HTML document to PDF on the server and print it there. */
-export function printOnServer(html: string, title: string, copies = 1): Promise<PrintResult> {
-	return postJson<PrintResult>('/print', { html, title, copies });
+export function printOnServer(
+	html: string,
+	title: string,
+	copies = 1,
+	printer?: string
+): Promise<PrintResult> {
+	return postJson<PrintResult>('/print', { html, title, copies, ...(printer ? { printer } : {}) });
 }
 
 /** The server's own message for a failed print (e.g. "printer is offline"). */

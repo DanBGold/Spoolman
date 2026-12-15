@@ -10,7 +10,8 @@
 	import { PAPER_MM, printHtml, renderReportHtml } from '$lib/reports/html';
 	import { setReportEntity, type ReportDesign, type ReportEntity } from '$lib/reports/types';
 	import { toasts } from '$lib/stores/toasts.svelte';
-	import { serverPrinter } from '$lib/stores/serverPrinter.svelte';
+	import { serverPrinter, SYSTEM_PRINT } from '$lib/stores/serverPrinter.svelte';
+	import PrintTargetSelect from '$components/PrintTargetSelect.svelte';
 	import { libraryHref } from '$lib/library/params';
 	import * as m from '$lib/paraglide/messages';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -171,17 +172,13 @@
 		});
 	}
 
-	$effect(() => {
-		void serverPrinter.load();
-	});
-	function printOnServer() {
-		if (!working || !result) return;
-		void serverPrinter.print(renderReportHtml(working, result, { generatedAt: new Date() }), working.name);
-	}
-
+	// Print goes to the target picked beside the button: a printer on the Spoolman
+	// server (works from any device) or this device's own print dialog.
 	function print() {
 		if (!working || !result) return;
-		void printHtml(renderReportHtml(working, result, { generatedAt: new Date() }));
+		const html = renderReportHtml(working, result, { generatedAt: new Date() });
+		if (serverPrinter.target === SYSTEM_PRINT) void printHtml(html);
+		else void serverPrinter.print(html, working.name, serverPrinter.target);
 	}
 	function exportXlsx() {
 		if (!working || !result) return;
@@ -304,19 +301,10 @@
 						<Button variant="outline" onclick={exportXlsx} disabled={!result}
 							><FileSpreadsheet size={15} /> {m['reports.excel']()}</Button
 						>
-						{#if serverPrinter.printer}
-							<Button
-								onclick={printOnServer}
-								disabled={!result || serverPrinter.sending}
-								title={m['printing.printOnHint']()}
-								><Printer size={15} />
-								{serverPrinter.sending
-									? m['printing.sending']()
-									: m['printing.printOn']({ printer: serverPrinter.label })}</Button
-							>
-						{/if}
-						<Button variant={serverPrinter.printer ? 'outline' : 'primary'} onclick={print} disabled={!result}
-							><Printer size={15} /> {m['reports.print']()}</Button
+						<PrintTargetSelect />
+						<Button onclick={print} disabled={!result || serverPrinter.sending}
+							><Printer size={15} />
+							{serverPrinter.sending ? m['printing.sending']() : m['reports.print']()}</Button
 						>
 					</div>
 					<div class="row-hint">{m['reports.rowHint']()}</div>

@@ -10,7 +10,8 @@
 	import type { LabelBinding } from '$lib/labels/template';
 	import { PAPER_NAMES, layoutMargin, paperSize, sheetGrid } from '$lib/labels/paper';
 	import { printLabels, exportLabels, buildLabelPrintDocument, ZIP_THRESHOLD } from '$lib/labels/print';
-	import { serverPrinter } from '$lib/stores/serverPrinter.svelte';
+	import { serverPrinter, SYSTEM_PRINT } from '$lib/stores/serverPrinter.svelte';
+	import PrintTargetSelect from '$components/PrintTargetSelect.svelte';
 	import { EXPORT_FORMATS, resolveExportFormat } from '$lib/labels/export';
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { searchAll } from '$lib/api/search';
@@ -343,18 +344,20 @@
 		}
 	}
 
-	// Printing on the Spoolman server's printer: same pages, rendered and printed by
-	// the server, so it works from any device.
-	$effect(() => {
-		void serverPrinter.load();
-	});
-	async function doServerPrint() {
+	// Print goes to the target picked beside the button: a printer on the Spoolman server
+	// (same pages, rendered and printed there, so it works from any device) or this
+	// device's own print dialog.
+	function printSelected() {
+		if (serverPrinter.target === SYSTEM_PRINT) void doPrint();
+		else void doServerPrint(serverPrinter.target);
+	}
+	async function doServerPrint(printer: string) {
 		if (bindings.length === 0) return;
 		printing = true;
 		try {
 			const html = await buildLabelPrintDocument({ design, bindings, layout, baseUrl: settings.baseUrl });
 			const count = bindings.length * Math.max(1, layout.copies);
-			await serverPrinter.print(html, `Spoolman labels (${count})`);
+			await serverPrinter.print(html, `Spoolman labels (${count})`, printer);
 		} catch (e) {
 			console.error('Server print failed', e);
 		} finally {
@@ -748,25 +751,13 @@
 						: m['labels.saveAsFormat']({ format: exportFormat.extension.toUpperCase() })}
 				</Button>
 			{:else}
-				{#if serverPrinter.printer}
-					<Button
-						onclick={doServerPrint}
-						disabled={bindings.length === 0 || printing || serverPrinter.sending}
-						title={m['printing.printOnHint']()}
-					>
-						{printing || serverPrinter.sending
-							? m['printing.sending']()
-							: m['printing.printOn']({ printer: serverPrinter.label })}
-					</Button>
-				{/if}
-				<Button
-					variant={serverPrinter.printer ? 'outline' : 'primary'}
-					onclick={doPrint}
-					disabled={bindings.length === 0 || printing}
-				>
-					{printing
-						? m['labels.preparing']()
-						: m['labels.printN']({ count: bindings.length * Math.max(1, layout.copies) })}
+				<PrintTargetSelect />
+				<Button onclick={printSelected} disabled={bindings.length === 0 || printing || serverPrinter.sending}>
+					{serverPrinter.sending
+						? m['printing.sending']()
+						: printing
+							? m['labels.preparing']()
+							: m['labels.printN']({ count: bindings.length * Math.max(1, layout.copies) })}
 				</Button>
 			{/if}
 		</div>

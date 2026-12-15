@@ -1,0 +1,54 @@
+<script lang="ts">
+	// Where Print goes: a printer attached to the Spoolman server, or this device's own
+	// print dialog (any printer the computer or phone can reach). Remembered per device.
+	import { serverPrinter, SYSTEM_PRINT } from '$lib/stores/serverPrinter.svelte';
+	import * as m from '$lib/paraglide/messages';
+
+	$effect(() => {
+		void serverPrinter.load();
+	});
+</script>
+
+{#if serverPrinter.options.length > 0}
+	<label class="target">
+		<span>{m['printing.printTo']()}</span>
+		<select
+			aria-label={m['printing.printTo']()}
+			value={serverPrinter.target}
+			onchange={(e) => (serverPrinter.target = e.currentTarget.value)}
+		>
+			<optgroup label={m['printing.serverPrinters']()}>
+				{#each serverPrinter.options as p (p.name)}
+					<option value={p.name}>{p.description || p.name}</option>
+				{/each}
+			</optgroup>
+			<optgroup label={m['printing.thisDevice']()}>
+				<option value={SYSTEM_PRINT}>{m['printing.systemDialog']()}</option>
+			</optgroup>
+		</select>
+	</label>
+{/if}
+
+<style>
+	.target {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		color: var(--text-dim);
+	}
+	select {
+		border: 1px solid var(--border-strong);
+		background: var(--bg, transparent);
+		border-radius: 7px;
+		padding: 7px 8px;
+		color: var(--text);
+		font-size: 13px;
+		font-family: inherit;
+		max-width: 240px;
+	}
+	select:focus {
+		outline: none;
+		border-color: var(--accent);
+	}
+</style>
