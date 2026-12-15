@@ -9,7 +9,8 @@
 	import { labelKind, type LabelKind, type LabelDesign } from '$lib/labels/types';
 	import type { LabelBinding } from '$lib/labels/template';
 	import { PAPER_NAMES, layoutMargin, paperSize, sheetGrid } from '$lib/labels/paper';
-	import { printLabels, exportLabels, ZIP_THRESHOLD } from '$lib/labels/print';
+	import { printLabels, exportLabels, buildLabelPrintDocument, ZIP_THRESHOLD } from '$lib/labels/print';
+	import { serverPrinter } from '$lib/stores/serverPrinter.svelte';
 	import { EXPORT_FORMATS, resolveExportFormat } from '$lib/labels/export';
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { searchAll } from '$lib/api/search';
@@ -337,6 +338,25 @@
 			await printLabels({ design, bindings, layout, baseUrl: settings.baseUrl });
 		} catch (e) {
 			console.error('Print failed', e);
+		} finally {
+			printing = false;
+		}
+	}
+
+	// Printing on the Spoolman server's printer: same pages, rendered and printed by
+	// the server, so it works from any device.
+	$effect(() => {
+		void serverPrinter.load();
+	});
+	async function doServerPrint() {
+		if (bindings.length === 0) return;
+		printing = true;
+		try {
+			const html = await buildLabelPrintDocument({ design, bindings, layout, baseUrl: settings.baseUrl });
+			const count = bindings.length * Math.max(1, layout.copies);
+			await serverPrinter.print(html, `Spoolman labels (${count})`);
+		} catch (e) {
+			console.error('Server print failed', e);
 		} finally {
 			printing = false;
 		}
@@ -728,7 +748,22 @@
 						: m['labels.saveAsFormat']({ format: exportFormat.extension.toUpperCase() })}
 				</Button>
 			{:else}
-				<Button onclick={doPrint} disabled={bindings.length === 0 || printing}>
+				{#if serverPrinter.printer}
+					<Button
+						onclick={doServerPrint}
+						disabled={bindings.length === 0 || printing || serverPrinter.sending}
+						title={m['printing.printOnHint']()}
+					>
+						{printing || serverPrinter.sending
+							? m['printing.sending']()
+							: m['printing.printOn']({ printer: serverPrinter.label })}
+					</Button>
+				{/if}
+				<Button
+					variant={serverPrinter.printer ? 'outline' : 'primary'}
+					onclick={doPrint}
+					disabled={bindings.length === 0 || printing}
+				>
 					{printing
 						? m['labels.preparing']()
 						: m['labels.printN']({ count: bindings.length * Math.max(1, layout.copies) })}

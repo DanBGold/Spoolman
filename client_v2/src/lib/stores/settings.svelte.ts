@@ -17,6 +17,8 @@ class Settings {
 	locationSeparator = $state(' - ');
 	/** Label designer units: lengths are stored in mm, shown in mm or inches. */
 	labelUnits = $state<'metric' | 'imperial'>('metric');
+	/** Server-side printing: CUPS queue on the Spoolman host ('' = the host's default). */
+	printPrinter = $state('');
 	lowThreshold = $state(150);
 	loaded = $state(false);
 
@@ -34,6 +36,7 @@ class Settings {
 			this.locationFromExtraFields = parseSetting(s.location_from_extra_fields, false);
 			this.locationSeparator = parseSetting(s.location_separator, ' - ');
 			this.labelUnits = parseSetting<string>(s.label_units, 'metric') === 'imperial' ? 'imperial' : 'metric';
+			this.printPrinter = parseSetting(s.print_printer, '');
 		} catch (e) {
 			console.error('Failed to load settings', e);
 		} finally {
@@ -60,6 +63,10 @@ class Settings {
 	async setLocationSeparator(v: string) {
 		this.locationSeparator = v;
 		await setSetting('location_separator', v);
+	}
+	async setPrintPrinter(v: string) {
+		this.printPrinter = v;
+		await setSetting('print_printer', v);
 	}
 	async setLabelUnits(v: 'metric' | 'imperial') {
 		this.labelUnits = v;

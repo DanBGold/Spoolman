@@ -7,6 +7,7 @@
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { toasts } from '$lib/stores/toasts.svelte';
+	import { serverPrinter } from '$lib/stores/serverPrinter.svelte';
 	import { theme, type ThemePref } from '$lib/stores/theme.svelte';
 	import { locales, getLocale, setLocale, isLocale } from '$lib/paraglide/runtime.js';
 	import * as m from '$lib/paraglide/messages';
@@ -55,6 +56,15 @@
 			toasts.error(m['settings.general.locationFromExtraFields.applyFailed']());
 		}
 	}
+	$effect(() => {
+		void serverPrinter.load();
+	});
+	async function savePrinter(name: string) {
+		await trackSave(settings.setPrintPrinter(name));
+		void serverPrinter.load(true);
+	}
+	const hostDefault = $derived(serverPrinter.status?.printers.find((p) => p.is_default));
+
 	// Spaces are part of a separator (" - "), so it is saved exactly as typed.
 	function saveLocationSeparator(v: string) {
 		trackSave(settings.setLocationSeparator(v));
@@ -174,6 +184,34 @@
 				/>
 			</SettingRow>
 			<SettingRow
+				title={m['settings.general.printer.label']()}
+				desc={m['settings.general.printer.tooltip']()}
+			>
+				{#if serverPrinter.status && serverPrinter.status.printers.length > 0}
+					<select
+						class="lang"
+						aria-label={m['settings.general.printer.label']()}
+						value={settings.printPrinter}
+						onchange={(e) => void savePrinter(e.currentTarget.value)}
+					>
+						<option value=""
+							>{m['settings.general.printer.default']({
+								name: hostDefault?.description || hostDefault?.name || '—'
+							})}</option
+						>
+						{#each serverPrinter.status.printers as p (p.name)}
+							<option value={p.name}>{p.description || p.name}</option>
+						{/each}
+					</select>
+				{:else if serverPrinter.status}
+					<span class="muted-note"
+						>{m['settings.general.printer.unavailable']({
+							reason: serverPrinter.status.reason || '—'
+						})}</span
+					>
+				{/if}
+			</SettingRow>
+			<SettingRow
 				title={m['settings.general.baseUrl.label']()}
 				desc={m['settings.general.baseUrl.tooltip']()}
 			>
@@ -291,6 +329,12 @@
 		width: 70px;
 		text-align: center;
 		text-transform: uppercase;
+	}
+	.muted-note {
+		font-size: 12px;
+		color: var(--text-dim);
+		max-width: 320px;
+		text-align: right;
 	}
 	.sep {
 		width: 70px;

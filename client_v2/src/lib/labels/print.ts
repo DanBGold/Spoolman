@@ -124,13 +124,56 @@ interface PrintJob {
  * many labels per page (honoring margins/spacing/skip); label mode emits one
  * exact-size page per label.
  */
-export async function printLabels({ design, bindings, layout, baseUrl }: PrintJob): Promise<void> {
+/** One raster per selected label, repeated for the layout's copies. */
+async function renderItems({ design, bindings, layout, baseUrl }: PrintJob): Promise<(string | null)[]> {
 	const logoImage = await getLogoImage().catch(() => null);
-	// One raster per spool, reused across copies.
 	const dpi = resolveDpi(layout);
 	const urls = bindings.map((b) => renderLabelDataUrl(design, b, baseUrl, logoImage, dpi));
 	const items: (string | null)[] = [];
 	for (const url of urls) for (let c = 0; c < Math.max(1, layout.copies); c++) items.push(url);
+	return items;
+}
+
+/**
+ * The same pages as `printLabels`, as one self-contained HTML document (the label
+ * images are inlined) for printing on the server's printer. Unlike the browser
+ * dialog, a server-side renderer can't ask which paper is loaded, so sheet mode
+ * gets an explicit page size from the layout's paper.
+ */
+export async function buildLabelPrintDocument(job: PrintJob): Promise<string> {
+	const { design, layout } = job;
+	const items = await renderItems(job);
+	const root = document.createElement('div');
+	root.className = 'label-print-root';
+	let size: string;
+	if (layout.mode === 'label') {
+		buildLabelPages(root, items, design);
+		size = `${design.label.w}mm ${design.label.h}mm`;
+	} else {
+		buildSheetPages(root, items, design, layout);
+		const paper = paperSize(layout);
+		size = `${paper.w}mm ${paper.h}mm`;
+	}
+	const css =
+		`@page { size: ${size}; margin: 0; } ` +
+		'html, body { margin: 0; padding: 0; background: #fff; } ' +
+		'.label-print-page { page-break-after: always; break-after: page; } ' +
+		'.label-print-page:last-child { page-break-after: auto; break-after: auto; }';
+	return (
+		'<!DOCTYPE html><html><head><meta charset="utf-8"><title>Spoolman labels</title>' +
+		`<style>${css}</style></head><body>${root.outerHTML}</body></html>`
+	);
+}
+
+/**
+ * Render the selected spools' labels and open the print dialog. Sheet mode tiles
+ * many labels per page (honoring margins/spacing/skip); label mode emits one
+ * exact-size page per label.
+ */
+export async function printLabels(job: PrintJob): Promise<void> {
+	const { design, layout } = job;
+	// One raster per spool, reused across copies.
+	const items = await renderItems(job);
 
 	const root = document.createElement('div');
 	root.className = 'label-print-root';
