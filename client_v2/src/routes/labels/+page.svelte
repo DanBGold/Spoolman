@@ -34,12 +34,48 @@
 		else visitedPrint = true;
 	});
 
+	// The spool design last used, so a spool's "Print labels" button reopens it.
+	const LAST_SPOOL_DESIGN_KEY = 'spoolman.lastSpoolLabelDesign';
+	function readLastSpoolDesign(): string | null {
+		try {
+			return localStorage.getItem(LAST_SPOOL_DESIGN_KEY);
+		} catch {
+			return null;
+		}
+	}
+
+	/** Design to open first. Arriving with spools to print needs a spool design (a
+	 * filament design would show filaments instead), preferably the last one used. */
+	function initialDesignId(): string | null {
+		const designs = labelDesigns.designs;
+		if (designs.length === 0) return null;
+		if (untrack(() => preselected).length > 0) {
+			const spoolDesigns = designs.filter((d) => (d.kind ?? 'spool') === 'spool');
+			const last = readLastSpoolDesign();
+			const pick = spoolDesigns.find((d) => d.id === last) ?? spoolDesigns[0];
+			if (pick) return pick.id;
+		}
+		return designs[0].id;
+	}
+
 	$effect(() => {
 		void labelDesigns.load().then(() => {
-			if (selectedId === null && labelDesigns.designs.length > 0) {
-				selectDesign(labelDesigns.designs[0].id);
+			if (selectedId === null) {
+				const id = initialDesignId();
+				if (id) selectDesign(id);
 			}
 		});
+	});
+
+	$effect(() => {
+		if (working && (working.kind ?? 'spool') === 'spool' && selectedId) {
+			const id = selectedId;
+			try {
+				localStorage.setItem(LAST_SPOOL_DESIGN_KEY, id);
+			} catch {
+				// storage unavailable: just don't remember
+			}
+		}
 	});
 
 	function clone(d: LabelDesign): LabelDesign {
