@@ -44,6 +44,15 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   endpoint's maximum `limit` is raised from 100 to 1000.
 - Title capitalised to "Label Designer".
 
+### Print on the server's printer from any device
+- Labels and reports get a **Print on <printer>** button: the browser sends the same page it
+  would print, the server renders it to PDF with a [Gotenberg](https://gotenberg.dev)
+  (headless Chromium) service and prints it through the host's CUPS. Works from phones too.
+- Settings → General → **Printer** picks the CUPS queue (default: the host's default printer).
+- API: `GET /api/v1/print` (status and printers), `POST /api/v1/print` (`html`, `title`, `copies`).
+- Enable with `SPOOLMAN_PDF_RENDERER_URL=http://gotenberg:3000`, a `gotenberg/gotenberg:8`
+  service, and the host's `/run/cups` mounted into the Spoolman container (see below).
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.
@@ -55,3 +64,8 @@ Build the client (`client_v2`: `npm ci && npm run build`; legacy `client`: `npm 
 build`), then `docker build -t spoolman-danbgold .` and use that image in place of
 `ghcr.io/donkie/spoolman` in `docker-compose.yml`. For the phone camera (QR scan button) Spoolman
 must be served over HTTPS, e.g. behind a Caddy reverse proxy with `tls internal`.
+
+For server-side printing, add the printer to the host's CUPS (e.g. `lpadmin -p MyPrinter -E -v
+ipp://printer.local/ipp/print -m everywhere`), then in `docker-compose.yml` add to the Spoolman
+service `volumes: - /run/cups:/run/cups` and `environment: - SPOOLMAN_PDF_RENDERER_URL=http://gotenberg:3000`,
+plus a service `gotenberg: { image: gotenberg/gotenberg:8, restart: unless-stopped }`.
