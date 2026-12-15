@@ -20,6 +20,7 @@
 	import { settings } from '$lib/stores/settings.svelte';
 	import type { Spool, Filament } from '$lib/types';
 	import * as m from '$lib/paraglide/messages';
+	import { initialSpoolSelection, saveSpoolSelection } from '$lib/labels/selection';
 
 	interface Props {
 		design: LabelDesign;
@@ -35,7 +36,9 @@
 	// and are saved (and recalled) with it — different labels want different sheets.
 	const layout = $derived(design.layout);
 
-	let selected = $state<Set<number>>(new Set(untrack(() => preselected)));
+	// Remembered across visits, so opening the page from another spool adds to it.
+	let selected = $state<Set<number>>(initialSpoolSelection(untrack(() => preselected)));
+	$effect(() => saveSpoolSelection(selected));
 	let search = $state('');
 	// Default to newest-first so items you just added sit at the top of the list,
 	// the common case when printing labels for a fresh batch.
