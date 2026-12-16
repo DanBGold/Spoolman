@@ -1,7 +1,7 @@
 import Konva from 'konva';
 import { labelKind, type LabelDesign, type PrintLayout } from './types';
 import type { LabelBinding } from './template';
-import { elementToShape, qrLogoBox } from './render';
+import { elementToShape, fittedTextConfig, qrLogoBox } from './render';
 import { elementLogoId, fitInBox, fitInSquare, loadLogoImages } from './logo';
 import { labelLogos } from '$lib/stores/labelLogos.svelte';
 import { layoutMargin, paperSize, sheetGrid, pxPerMmForDpi } from './paper';
@@ -138,6 +138,8 @@ export function renderLabelDataUrl(
 						height: fit.h
 					})
 				);
+			} else if (spec.fallbackText) {
+				layer.add(new Konva.Text(fittedTextConfig(spec.fallbackText, spec.x, spec.y, spec.w, spec.h)));
 			}
 		} else {
 			layer.add(new Konva.Rect(spec.config));

@@ -1,5 +1,5 @@
 import type { LabelElement, LabelKind } from './types';
-import { elementLogoId } from './logo';
+import { elementLogoId, VENDOR_LOGO } from './logo';
 import { resolveTemplate, type LabelBinding } from './template';
 import { qrContent, qrPathData, qrTemplate } from './qr';
 
@@ -29,7 +29,17 @@ export type ShapeSpec =
 			config: Record<string, unknown>;
 	  }
 	| { kind: 'qr'; x: number; y: number; size: number; pathData: string; logo: string | null }
-	| { kind: 'logo'; x: number; y: number; w: number; h: number; logo: string | null };
+	| {
+			kind: 'logo';
+			x: number;
+			y: number;
+			w: number;
+			h: number;
+			logo: string | null;
+			/** Shown instead when there's no logo image to draw: the vendor's name, for a
+			 * "Vendor's label logo" element whose vendor has no (loadable) logo. */
+			fallbackText: string | null;
+	  };
 
 const PLACEHOLDER_SWATCH = '#9aa0a6';
 
@@ -146,7 +156,8 @@ export function elementToShape(el: LabelElement, ctx: RenderContext): ShapeSpec 
 				y: el.y,
 				w: el.w,
 				h: el.h,
-				logo: elementLogoId(el, ctx.binding?.vendor)
+				logo: elementLogoId(el, ctx.binding?.vendor),
+				fallbackText: el.logoId === VENDOR_LOGO ? ctx.binding?.vendor?.name || null : null
 			};
 		case 'rect': {
 			return {
@@ -164,4 +175,38 @@ export function elementToShape(el: LabelElement, ctx: RenderContext): ShapeSpec 
 			};
 		}
 	}
+}
+
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * Konva Text config drawing `text` on one line, as large as fits a w×h box (mm), centred.
+ * Used for a Logo element's vendor-name fallback.
+ */
+export function fittedTextConfig(text: string, x: number, y: number, w: number, h: number) {
+	const fontFamily = 'sans-serif';
+	// Measure at 100 units and scale: width grows linearly with font size.
+	if (measureCtx === undefined) {
+		measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+	}
+	let widthAt100 = text.length * 55;
+	if (measureCtx) {
+		measureCtx.font = `bold 100px ${fontFamily}`;
+		widthAt100 = measureCtx.measureText(text).width || widthAt100;
+	}
+	const fontSize = Math.max(0.5, Math.min(h * 0.8, (w * 0.95 * 100) / widthAt100));
+	return {
+		x,
+		y,
+		width: w,
+		height: h,
+		text,
+		fontSize,
+		fontFamily,
+		fontStyle: 'bold',
+		fill: '#000000',
+		align: 'center',
+		verticalAlign: 'middle',
+		wrap: 'none'
+	};
 }

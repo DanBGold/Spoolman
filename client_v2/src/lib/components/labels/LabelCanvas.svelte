@@ -3,7 +3,7 @@
 	import { Stage, Layer, Rect, Text, Path, Group, Image, Transformer } from 'svelte-konva';
 	import { labelKind, type LabelDesign, type LabelElement } from '$lib/labels/types';
 	import type { LabelBinding } from '$lib/labels/template';
-	import { elementToShape, qrLogoBox } from '$lib/labels/render';
+	import { elementToShape, fittedTextConfig, qrLogoBox } from '$lib/labels/render';
 	import { fitInBox, fitInSquare, loadLogoImages } from '$lib/labels/logo';
 	import { labelLogos } from '$lib/stores/labelLogos.svelte';
 
@@ -281,12 +281,14 @@
 							width={spec.w}
 							height={spec.h}
 							fill="rgba(0,0,0,0)"
-							stroke={interactive && !fit ? '#9aa0a6' : undefined}
+							stroke={interactive && !fit && !spec.fallbackText ? '#9aa0a6' : undefined}
 							strokeWidth={0.2}
 							dash={[1, 0.6]}
 						/>
 						{#if logoImage && fit}
 							<Image image={logoImage} x={fit.dx} y={fit.dy} width={fit.w} height={fit.h} />
+						{:else if spec.fallbackText}
+							<Text {...fittedTextConfig(spec.fallbackText, 0, 0, spec.w, spec.h)} />
 						{/if}
 					</Group>
 				{:else}

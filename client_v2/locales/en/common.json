@@ -254,7 +254,7 @@
     "labels.deleteConfirm": "Delete this label design?",
     "labels.deleteElement": "Delete element",
     "labels.designName": "Design name",
-    "labels.hintLogo": "Fits the logo inside the box without stretching. \"Vendor's label logo\" uses the Label logo set on each spool's vendor.",
+    "labels.hintLogo": "Fits the logo inside the box without stretching. \"Vendor's label logo\" uses the Label logo set on each spool's vendor, or the vendor's name when it has none.",
     "labels.logo": "Logo",
     "labels.logoAdd": "Add logo…",
     "labels.logoAddFailed": "Couldn't add that image as a logo: {error}",
