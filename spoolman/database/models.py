@@ -35,9 +35,11 @@ class Vendor(Base):
     comment: Mapped[str | None] = mapped_column(String(1024))
     filaments: Mapped[list["Filament"]] = relationship(back_populates="vendor")
     external_id: Mapped[str | None] = mapped_column(String(256))
+    # Python name kept as label_logo (the API field); the database column is label_QR_logo.
     label_logo: Mapped[str | None] = mapped_column(
+        "label_QR_logo",
         String(64),
-        comment="Logo for label QR codes: 'spoolman' or the id of an uploaded logo (label_logos setting).",
+        comment="Logo for label QR codes: 'spoolman' or the id of a logo in the label_QR_logo table.",
     )
     extra: Mapped[list["VendorField"]] = relationship(
         back_populates="vendor",
@@ -122,7 +124,7 @@ class Spool(Base):
 class LabelLogo(Base):
     """An image the user uploaded for the centre of label QR codes."""
 
-    __tablename__ = "label_logo"
+    __tablename__ = "label_QR_logo"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     registered: Mapped[datetime] = mapped_column()

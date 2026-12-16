@@ -164,7 +164,7 @@ class Vendor(BaseModel):
         max_length=64,
         description=(
             "Logo drawn in the centre of label QR codes set to use the vendor's logo: 'spoolman' for the "
-            "built-in Spoolman logo, or the id of a logo in the label_logos setting. Unset = no logo."
+            "built-in Spoolman logo, or the id of a logo from /label-logo. Unset = no logo."
         ),
         examples=["spoolman"],
     )
