@@ -9,6 +9,18 @@ export const BUILTIN_LOGO_ID = 'spoolman';
 /** QR logo choice meaning "the label's vendor's logo" (Vendor › QR label logo). */
 export const VENDOR_LOGO = 'vendor';
 
+/** The logo a label element would draw for one label, before loading: QR codes use the
+ * vendor's QR logo, Logo elements the vendor's label logo. */
+export function elementLogoId(
+	el: { type: string; logo?: boolean; logoId?: string },
+	vendor: { labelLogo?: string; labelVendorLogo?: string } | undefined
+): string | null {
+	if (el.type === 'qr')
+		return resolveLogoId(qrLogoId(el as Pick<QrElement, 'logo' | 'logoId'>), vendor?.labelLogo);
+	if (el.type === 'logo') return resolveLogoId(el.logoId || null, vendor?.labelVendorLogo);
+	return null;
+}
+
 /** The actual logo a QR choice draws for one label: the vendor choice resolves to that
  * vendor's logo (none if it has none or there's no vendor). */
 export function resolveLogoId(choice: string | null, vendorLogo: string | undefined | null): string | null {
@@ -78,6 +90,16 @@ export async function loadLogoImages(
 	return out;
 }
 
+/** Fit an image inside a w×h box (in the box's units), keeping its shape, centred. */
+export function fitInBox(imgW: number, imgH: number, boxW: number, boxH: number) {
+	const iw = imgW || 1;
+	const ih = imgH || 1;
+	const scale = Math.min(boxW / iw, boxH / ih);
+	const w = iw * scale;
+	const h = ih * scale;
+	return { w, h, dx: (boxW - w) / 2, dy: (boxH - h) / 2 };
+}
+
 /** Fit an image inside a square box (in the box's units), keeping its shape, centred. */
 export function fitInSquare(imgW: number, imgH: number, box: number) {
 	const scale = box / Math.max(imgW || 1, imgH || 1);
@@ -87,8 +109,8 @@ export function fitInSquare(imgW: number, imgH: number, box: number) {
 }
 
 /** Longest side, in pixels, uploaded logos are scaled down to before storing — enough
- * for the logo in a large QR code at 600 dpi. */
-export const LOGO_MAX_PX = 200;
+ * for a logo about an inch across at 600 dpi. */
+export const LOGO_MAX_PX = 600;
 
 /**
  * Turn an uploaded image file into a stored logo: decoded, scaled down to at most

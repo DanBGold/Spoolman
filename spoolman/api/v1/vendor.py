@@ -55,6 +55,15 @@ class VendorParameters(BaseModel):
         ),
         examples=["spoolman"],
     )
+    label_vendor_logo: str | None = Field(
+        None,
+        max_length=64,
+        description=(
+            "Logo drawn by Logo elements on labels set to the vendor's logo (any size, separate from the QR "
+            "code): 'spoolman' or the id of a logo from /label-logo. Unset = no logo."
+        ),
+        examples=["spoolman"],
+    )
     extra: dict[str, str | None] | None = Field(
         None,
         description=extra_fields_request_description("vendor"),
@@ -245,6 +254,7 @@ async def create(  # noqa: ANN201
         empty_spool_weight=body.empty_spool_weight,
         external_id=body.external_id,
         label_logo=body.label_logo,
+        label_vendor_logo=body.label_vendor_logo,
         extra=body.extra,
     )
 

@@ -13,10 +13,12 @@
 		onchange: (value: string) => void;
 		/** Text label above the list; omit when the caller labels it. */
 		label?: string;
-		/** Offer "Vendor's logo" (QR codes on labels; not for a vendor itself). */
+		/** Offer "Vendor's …logo" (label elements; not for a vendor itself). */
 		vendorOption?: boolean;
+		/** Text for that option; defaults to "Vendor's QR logo". */
+		vendorText?: string;
 	}
-	let { value, onchange, label, vendorOption = false }: Props = $props();
+	let { value, onchange, label, vendorOption = false, vendorText }: Props = $props();
 
 	// Re-read the list whenever a picker appears, so logos added on another page, tab or
 	// device show up without reloading the app.
@@ -78,7 +80,7 @@
 			<option value="">{m['labels.logoNone']()}</option>
 			<option value={BUILTIN_LOGO_ID}>{m['labels.logoSpoolman']()}</option>
 			{#if vendorOption}
-				<option value={VENDOR_LOGO}>{m['labels.logoVendor']()}</option>
+				<option value={VENDOR_LOGO}>{vendorText ?? m['labels.logoVendor']()}</option>
 			{/if}
 			{#each labelLogos.logos as logo (logo.id)}
 				<option value={logo.id}>{logo.name}</option>

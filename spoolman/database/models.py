@@ -41,6 +41,10 @@ class Vendor(Base):
         String(64),
         comment="Logo for label QR codes: 'spoolman' or the id of a logo in the label_QR_logo table.",
     )
+    label_vendor_logo: Mapped[str | None] = mapped_column(
+        String(64),
+        comment="Logo for Logo elements on labels: 'spoolman' or the id of a logo in label_QR_logo.",
+    )
     extra: Mapped[list["VendorField"]] = relationship(
         back_populates="vendor",
         cascade="save-update, merge, delete, delete-orphan",

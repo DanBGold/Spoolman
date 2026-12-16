@@ -41,6 +41,9 @@ export interface Vendor {
 	/** Logo for label QR codes set to "Vendor's logo": 'spoolman' or an uploaded logo's
 	 * id (see labels/logo.ts). Unset = no logo. */
 	labelLogo?: string;
+	/** Logo for Logo elements on labels set to "Vendor's logo" (any size, separate from
+	 * the QR logo). Unset = no logo. */
+	labelVendorLogo?: string;
 	/** Human label for registration date, e.g. "Jan 14". */
 	registeredLabel: string;
 	extra: Extra;

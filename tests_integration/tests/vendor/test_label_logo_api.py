@@ -18,11 +18,15 @@ def test_label_logo_add_list_delete_clears_vendor() -> None:
     assert logo["data_url"] == PNG
     assert any(item["id"] == logo["id"] for item in httpx.get(f"{URL}/api/v1/label-logo").json())
 
-    vendor = httpx.post(f"{URL}/api/v1/vendor", json={"name": "Uses logo", "label_logo": logo["id"]}).json()
+    vendor = httpx.post(
+        f"{URL}/api/v1/vendor", json={"name": "Uses logo", "label_logo": logo["id"], "label_vendor_logo": logo["id"]}
+    ).json()
     httpx.delete(f"{URL}/api/v1/label-logo/{logo['id']}").raise_for_status()
     assert all(item["id"] != logo["id"] for item in httpx.get(f"{URL}/api/v1/label-logo").json())
     # A vendor using a deleted logo is left with none.
-    assert "label_logo" not in httpx.get(f"{URL}/api/v1/vendor/{vendor['id']}").json()
+    after = httpx.get(f"{URL}/api/v1/vendor/{vendor['id']}").json()
+    assert "label_logo" not in after
+    assert "label_vendor_logo" not in after
     httpx.delete(f"{URL}/api/v1/vendor/{vendor['id']}").raise_for_status()
 
 

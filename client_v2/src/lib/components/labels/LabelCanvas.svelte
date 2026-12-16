@@ -4,7 +4,7 @@
 	import { labelKind, type LabelDesign, type LabelElement } from '$lib/labels/types';
 	import type { LabelBinding } from '$lib/labels/template';
 	import { elementToShape, qrLogoBox } from '$lib/labels/render';
-	import { fitInSquare, loadLogoImages } from '$lib/labels/logo';
+	import { fitInBox, fitInSquare, loadLogoImages } from '$lib/labels/logo';
 	import { labelLogos } from '$lib/stores/labelLogos.svelte';
 
 	interface Props {
@@ -53,7 +53,13 @@
 		void labelLogos.load();
 	});
 	const logoIds = $derived(
-		[...new Set(specs.flatMap(({ spec }) => (spec.kind === 'qr' && spec.logo ? [spec.logo] : [])))]
+		[
+			...new Set(
+				specs.flatMap(({ spec }) =>
+					(spec.kind === 'qr' || spec.kind === 'logo') && spec.logo ? [spec.logo] : []
+				)
+			)
+		]
 			.sort()
 			.join('|')
 	);
@@ -133,6 +139,9 @@
 				onchange?.({ ...base, w: round(w) } as LabelElement);
 				break;
 			}
+			case 'logo':
+				onchange?.({ ...base, w: round(el.w * sx), h: round(el.h * sy) } as LabelElement);
+				break;
 			case 'swatch':
 			case 'rect': {
 				const r = node as Konva.Rect;
@@ -248,6 +257,37 @@
 						ontransformend={(e) => commitTransform(el, e.target)}
 					>
 						<Text {...spec.config} />
+					</Group>
+				{:else if spec.kind === 'logo'}
+					{@const logoImage = spec.logo ? logoImages.get(spec.logo) : undefined}
+					{@const fit = logoImage
+						? fitInBox(logoImage.naturalWidth, logoImage.naturalHeight, spec.w, spec.h)
+						: null}
+					<Group
+						name={el.id}
+						x={spec.x}
+						y={spec.y}
+						draggable={interactive}
+						onclick={() => select(el.id)}
+						ontap={() => select(el.id)}
+						ondragend={(e) => commitDrag(el, e.target)}
+						ontransformend={(e) => commitTransform(el, e.target)}
+					>
+						<!-- The box: grabbable everywhere, and a dashed outline in the editor while
+						     there's no logo to show (e.g. "Vendor's logo" with sample data). -->
+						<Rect
+							x={0}
+							y={0}
+							width={spec.w}
+							height={spec.h}
+							fill="rgba(0,0,0,0)"
+							stroke={interactive && !fit ? '#9aa0a6' : undefined}
+							strokeWidth={0.2}
+							dash={[1, 0.6]}
+						/>
+						{#if logoImage && fit}
+							<Image image={logoImage} x={fit.dx} y={fit.dy} width={fit.w} height={fit.h} />
+						{/if}
 					</Group>
 				{:else}
 					<Rect

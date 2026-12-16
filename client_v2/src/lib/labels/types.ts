@@ -5,7 +5,7 @@
 
 import { DEFAULT_EXPORT_FORMAT, type ExportFormatId } from './export';
 
-export type ElementType = 'qr' | 'text' | 'swatch' | 'rect';
+export type ElementType = 'qr' | 'text' | 'swatch' | 'rect' | 'logo';
 
 /**
  * What real-world entity a design labels. A `spool` label binds to a single spool
@@ -96,7 +96,17 @@ export interface RectElement extends BaseElement {
 	strokeWidth: number;
 }
 
-export type LabelElement = QrElement | TextElement | SwatchElement | RectElement;
+/** A logo (any size, not tied to a QR code), fitted inside its box without stretching. */
+export interface LogoElement extends BaseElement {
+	type: 'logo';
+	w: number;
+	h: number;
+	/** 'vendor' (the label's vendor's label logo), 'spoolman', an uploaded logo's id, or ''
+	 * for none. */
+	logoId: string;
+}
+
+export type LabelElement = QrElement | TextElement | SwatchElement | RectElement | LogoElement;
 
 export interface LabelDesign {
 	id: string;

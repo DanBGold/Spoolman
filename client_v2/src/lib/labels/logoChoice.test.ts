@@ -2,8 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
 
-const { BUILTIN_LOGO_ID, VENDOR_LOGO, fitInSquare, hasTransparency, logoSrc, qrLogoId, resolveLogoId } =
-	await import('./logo');
+const {
+	BUILTIN_LOGO_ID,
+	VENDOR_LOGO,
+	fitInSquare,
+	hasTransparency,
+	logoSrc,
+	qrLogoId,
+	resolveLogoId,
+	elementLogoId,
+	fitInBox
+} = await import('./logo');
 
 describe('QR logo choice', () => {
 	it('reads old designs (logo: true) as the Spoolman logo, and off as none', () => {
@@ -30,5 +39,18 @@ describe('QR logo choice', () => {
 	it('keeps PNG only for images with see-through pixels', () => {
 		expect(hasTransparency(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]))).toBe(false);
 		expect(hasTransparency(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0]))).toBe(true);
+	});
+	it('QR codes use the vendor QR logo, Logo elements the vendor label logo', () => {
+		const vendor = { labelLogo: 'qr-one', labelVendorLogo: 'big-one' };
+		expect(elementLogoId({ type: 'qr', logo: true, logoId: VENDOR_LOGO }, vendor)).toBe('qr-one');
+		expect(elementLogoId({ type: 'logo', logoId: VENDOR_LOGO }, vendor)).toBe('big-one');
+		expect(elementLogoId({ type: 'logo', logoId: VENDOR_LOGO }, undefined)).toBeNull();
+		expect(elementLogoId({ type: 'logo', logoId: '' }, vendor)).toBeNull();
+		expect(elementLogoId({ type: 'logo', logoId: BUILTIN_LOGO_ID }, vendor)).toBe(BUILTIN_LOGO_ID);
+		expect(elementLogoId({ type: 'rect' }, vendor)).toBeNull();
+	});
+	it('fits a logo inside a box without stretching', () => {
+		expect(fitInBox(100, 100, 20, 10)).toEqual({ w: 10, h: 10, dx: 5, dy: 0 });
+		expect(fitInBox(400, 100, 20, 10)).toEqual({ w: 20, h: 5, dx: 0, dy: 2.5 });
 	});
 });

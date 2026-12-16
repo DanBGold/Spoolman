@@ -168,6 +168,15 @@ class Vendor(BaseModel):
         ),
         examples=["spoolman"],
     )
+    label_vendor_logo: str | None = Field(
+        None,
+        max_length=64,
+        description=(
+            "Logo drawn by Logo elements on labels set to the vendor's logo (any size, separate from the QR "
+            "code): 'spoolman' or the id of a logo from /label-logo. Unset = no logo."
+        ),
+        examples=["spoolman"],
+    )
     extra: dict[str, str] = Field(
         description=_extra_fields_description("vendor"),
     )
@@ -183,6 +192,7 @@ class Vendor(BaseModel):
             empty_spool_weight=item.empty_spool_weight,
             external_id=item.external_id,
             label_logo=item.label_logo,
+            label_vendor_logo=item.label_vendor_logo,
             extra={field.key: field.value for field in item.extra},
         )
 

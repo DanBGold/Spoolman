@@ -21,6 +21,7 @@
 	const KIND_LABELS: Record<ElementType, () => string> = {
 		qr: m['labels.kind.qr'],
 		rect: m['labels.kind.rect'],
+		logo: m['labels.kind.logo'],
 		swatch: m['labels.kind.swatch'],
 		text: m['labels.kind.text']
 	};
@@ -232,6 +233,35 @@
 				/></label
 			>
 			<p class="hint">{m['labels.hintSwatch']()}</p>
+		{:else if el.type === 'logo'}
+			<div class="row2">
+				<label
+					>{m['labels.widthMm']()}<LengthInput
+						dense
+						step={0.5}
+						min={1}
+						value={el.w}
+						onchange={(v) => update({ w: v })}
+					/></label
+				>
+				<label
+					>{m['labels.heightMm']()}<LengthInput
+						dense
+						step={0.5}
+						min={1}
+						value={el.h}
+						onchange={(v) => update({ h: v })}
+					/></label
+				>
+			</div>
+			<LogoPicker
+				label={m['labels.logo']()}
+				value={el.logoId}
+				onchange={(v) => update({ logoId: v })}
+				vendorOption
+				vendorText={m['labels.logoVendorLabel']()}
+			/>
+			<p class="hint">{m['labels.hintLogo']()}</p>
 		{:else if el.type === 'rect'}
 			<div class="row2">
 				<label

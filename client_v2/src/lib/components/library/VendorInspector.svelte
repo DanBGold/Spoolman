@@ -189,6 +189,12 @@
 				<Field label={m['vendor.fields.labelLogo']()} help={m['vendor.fieldsHelp.labelLogo']()}>
 					<LogoPicker value={vendor.labelLogo ?? ''} onchange={(v) => set({ labelLogo: v || undefined })} />
 				</Field>
+				<Field label={m['vendor.fields.labelVendorLogo']()} help={m['vendor.fieldsHelp.labelVendorLogo']()}>
+					<LogoPicker
+						value={vendor.labelVendorLogo ?? ''}
+						onchange={(v) => set({ labelVendorLogo: v || undefined })}
+					/>
+				</Field>
 				<Field label={m['vendor.fields.registered']()}>{vendor.registeredLabel}</Field>
 				<Field label={m['vendor.fields.comment']()}>
 					<EditableField value={vendor.comment} linkify oninput={(v) => set({ comment: v })} />

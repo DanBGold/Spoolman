@@ -37,3 +37,15 @@ def test_label_logo_optional() -> None:
     result.raise_for_status()
     assert "label_logo" not in result.json()
     httpx.delete(f"{URL}/api/v1/vendor/{result.json()['id']}").raise_for_status()
+
+
+def test_label_vendor_logo_separate_from_qr_logo() -> None:
+    vendor = httpx.post(f"{URL}/api/v1/vendor", json={"name": "Two logos", "label_logo": "spoolman"}).json()
+    result = httpx.patch(f"{URL}/api/v1/vendor/{vendor['id']}", json={"label_vendor_logo": "big-logo"})
+    result.raise_for_status()
+    assert result.json()["label_vendor_logo"] == "big-logo"
+    assert result.json()["label_logo"] == "spoolman"
+    result = httpx.patch(f"{URL}/api/v1/vendor/{vendor['id']}", json={"label_vendor_logo": None})
+    assert "label_vendor_logo" not in result.json()
+    assert result.json()["label_logo"] == "spoolman"
+    httpx.delete(f"{URL}/api/v1/vendor/{vendor['id']}").raise_for_status()

@@ -23,8 +23,8 @@ router = APIRouter(
 )
 
 # Each logo is one row, so there is no limit on how many; this caps a single image (the
-# client scales logos to a couple of hundred pixels, which is far below it).
-MAX_DATA_URL_LENGTH = 2**16 - 1
+# client scales logos to at most 600 px, which is far below it).
+MAX_DATA_URL_LENGTH = 2_000_000
 ALLOWED_PREFIXES = ("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")
 
 
@@ -90,7 +90,7 @@ async def create(
 @router.delete(
     "/{logo_id}",
     name="Delete label logo",
-    description="Delete a logo. Vendors using it as their label logo are left with none.",
+    description="Delete a logo. Vendors using it (as QR or label logo) are left with none.",
     response_model=Message,
     responses={404: {"model": Message}},
 )
@@ -104,6 +104,9 @@ async def delete(
         return JSONResponse(status_code=404, content=Message(message=f"No label logo {logo_id}.").model_dump())
     await db.delete(item)
     await db.execute(update(models.Vendor).where(models.Vendor.label_logo == logo_id).values(label_logo=None))
+    await db.execute(
+        update(models.Vendor).where(models.Vendor.label_vendor_logo == logo_id).values(label_vendor_logo=None),
+    )
     await db.commit()
     logger.info("Deleted label logo %r (%s).", item.name, logo_id)
     return Message(message="Success!")

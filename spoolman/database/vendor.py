@@ -32,6 +32,7 @@ async def create(
     empty_spool_weight: float | None = None,
     external_id: str | None = None,
     label_logo: str | None = None,
+    label_vendor_logo: str | None = None,
     extra: dict[str, str | None] | None = None,
     commit: bool = True,
 ) -> models.Vendor:
@@ -48,6 +49,7 @@ async def create(
         empty_spool_weight=empty_spool_weight,
         external_id=external_id,
         label_logo=label_logo or None,
+        label_vendor_logo=label_vendor_logo or None,
         extra=[models.VendorField(key=k, value=v) for k, v in (extra or {}).items() if v is not None],
     )
     db.add(vendor)

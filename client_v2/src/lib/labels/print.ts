@@ -2,7 +2,7 @@ import Konva from 'konva';
 import { labelKind, type LabelDesign, type PrintLayout } from './types';
 import type { LabelBinding } from './template';
 import { elementToShape, qrLogoBox } from './render';
-import { fitInSquare, loadLogoImages, qrLogoId, resolveLogoId } from './logo';
+import { elementLogoId, fitInBox, fitInSquare, loadLogoImages } from './logo';
 import { labelLogos } from '$lib/stores/labelLogos.svelte';
 import { layoutMargin, paperSize, sheetGrid, pxPerMmForDpi } from './paper';
 import { resolveExportFormat, type ExportedFile, type RenderedLabel } from './export';
@@ -54,15 +54,13 @@ export async function designLogos(
 	design: LabelDesign,
 	bindings: LabelBinding[]
 ): Promise<Map<string, HTMLImageElement>> {
-	const ids = design.elements.flatMap((el) => {
-		const choice = el.type === 'qr' ? qrLogoId(el) : null;
-		if (!choice) return [];
-		// "Vendor's logo" needs each label's own vendor logo.
-		return bindings.flatMap((b) => {
-			const id = resolveLogoId(choice, b.vendor?.labelLogo);
+	// "Vendor's logo" needs each label's own vendor logo, so resolve per label.
+	const ids = design.elements.flatMap((el) =>
+		(bindings.length ? bindings : [{}]).flatMap((b: LabelBinding) => {
+			const id = elementLogoId(el, b.vendor);
 			return id ? [id] : [];
-		});
-	});
+		})
+	);
 	if (ids.length === 0) return new Map();
 	await labelLogos.load();
 	return loadLogoImages(ids, labelLogos.logos);
@@ -127,6 +125,20 @@ export function renderLabelDataUrl(
 			});
 			group.add(new Konva.Text(spec.config));
 			layer.add(group);
+		} else if (spec.kind === 'logo') {
+			const logoImage = spec.logo ? logos.get(spec.logo) : undefined;
+			if (logoImage) {
+				const fit = fitInBox(logoImage.naturalWidth, logoImage.naturalHeight, spec.w, spec.h);
+				layer.add(
+					new Konva.Image({
+						image: logoImage,
+						x: spec.x + fit.dx,
+						y: spec.y + fit.dy,
+						width: fit.w,
+						height: fit.h
+					})
+				);
+			}
 		} else {
 			layer.add(new Konva.Rect(spec.config));
 		}

@@ -14,6 +14,7 @@
 	import Type from '@lucide/svelte/icons/type';
 	import SwatchBook from '@lucide/svelte/icons/swatch-book';
 	import RectangleHorizontal from '@lucide/svelte/icons/rectangle-horizontal';
+	import ImageIcon from '@lucide/svelte/icons/image';
 
 	interface Props {
 		design: LabelDesign;
@@ -160,6 +161,10 @@
 		});
 	}
 
+	function addLogo() {
+		add({ id: uid(), type: 'logo', x: 2, y: 2, w: clampW(15), h: clampH(10), logoId: 'vendor' });
+	}
+
 	function updateElement(el: LabelElement) {
 		design.elements = design.elements.map((e) => (e.id === el.id ? el : e));
 	}
@@ -180,6 +185,7 @@
 		<button onclick={addText}><Type size={15} /> {m['labels.addText']()}</button>
 		<button onclick={addSwatch}><SwatchBook size={15} /> {m['labels.addSwatch']()}</button>
 		<button onclick={addRect}><RectangleHorizontal size={15} /> {m['labels.addRect']()}</button>
+		<button onclick={addLogo}><ImageIcon size={15} /> {m['labels.addLogo']()}</button>
 
 		<div class="p-head">{m['printing.generic.dimensions']()}</div>
 		<label class="sz"

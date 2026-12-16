@@ -1,5 +1,5 @@
 import type { LabelElement, LabelKind } from './types';
-import { qrLogoId, resolveLogoId } from './logo';
+import { elementLogoId } from './logo';
 import { resolveTemplate, type LabelBinding } from './template';
 import { qrContent, qrPathData, qrTemplate } from './qr';
 
@@ -28,7 +28,8 @@ export type ShapeSpec =
 			clipHeight: number;
 			config: Record<string, unknown>;
 	  }
-	| { kind: 'qr'; x: number; y: number; size: number; pathData: string; logo: string | null };
+	| { kind: 'qr'; x: number; y: number; size: number; pathData: string; logo: string | null }
+	| { kind: 'logo'; x: number; y: number; w: number; h: number; logo: string | null };
 
 const PLACEHOLDER_SWATCH = '#9aa0a6';
 
@@ -100,7 +101,7 @@ export function elementToShape(el: LabelElement, ctx: RenderContext): ShapeSpec 
 				y: el.y,
 				size: el.size,
 				pathData: qrPathData(content, el.ec, el.size),
-				logo: resolveLogoId(qrLogoId(el), ctx.binding?.vendor?.labelLogo)
+				logo: elementLogoId(el, ctx.binding?.vendor)
 			};
 		}
 		case 'text': {
@@ -138,6 +139,15 @@ export function elementToShape(el: LabelElement, ctx: RenderContext): ShapeSpec 
 			const colors = ctx.binding?.filament?.colors ?? [];
 			return { kind: 'rect', config: swatchConfig(el.x, el.y, el.w, el.h, el.radius, colors) };
 		}
+		case 'logo':
+			return {
+				kind: 'logo',
+				x: el.x,
+				y: el.y,
+				w: el.w,
+				h: el.h,
+				logo: elementLogoId(el, ctx.binding?.vendor)
+			};
 		case 'rect': {
 			return {
 				kind: 'rect',
