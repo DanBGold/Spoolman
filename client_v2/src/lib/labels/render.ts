@@ -1,4 +1,5 @@
 import type { LabelElement, LabelKind } from './types';
+import { qrLogoId } from './logo';
 import { resolveTemplate, type LabelBinding } from './template';
 import { qrContent, qrPathData, qrTemplate } from './qr';
 
@@ -27,7 +28,7 @@ export type ShapeSpec =
 			clipHeight: number;
 			config: Record<string, unknown>;
 	  }
-	| { kind: 'qr'; x: number; y: number; size: number; pathData: string; logo: boolean };
+	| { kind: 'qr'; x: number; y: number; size: number; pathData: string; logo: string | null };
 
 const PLACEHOLDER_SWATCH = '#9aa0a6';
 
@@ -99,7 +100,7 @@ export function elementToShape(el: LabelElement, ctx: RenderContext): ShapeSpec 
 				y: el.y,
 				size: el.size,
 				pathData: qrPathData(content, el.ec, el.size),
-				logo: el.logo
+				logo: qrLogoId(el)
 			};
 		}
 		case 'text': {

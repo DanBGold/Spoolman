@@ -1,0 +1,23 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
+
+const { BUILTIN_LOGO_ID, fitInSquare, logoSrc, qrLogoId } = await import('./logo');
+
+describe('QR logo choice', () => {
+	it('reads old designs (logo: true) as the Spoolman logo, and off as none', () => {
+		expect(qrLogoId({ logo: true })).toBe(BUILTIN_LOGO_ID);
+		expect(qrLogoId({ logo: false, logoId: 'abc' })).toBeNull();
+		expect(qrLogoId({ logo: true, logoId: 'abc' })).toBe('abc');
+	});
+	it('finds uploaded logos and drops removed ones', () => {
+		const uploaded = [{ id: 'abc', name: 'Mine', dataUrl: 'data:image/png;base64,x' }];
+		expect(logoSrc('abc', uploaded)).toBe('data:image/png;base64,x');
+		expect(logoSrc('gone', uploaded)).toBeNull();
+		expect(logoSrc(BUILTIN_LOGO_ID, [])).toBe('/spoolman.svg');
+	});
+	it('fits wide and tall images inside the square, centred', () => {
+		expect(fitInSquare(200, 100, 10)).toEqual({ w: 10, h: 5, dx: 0, dy: 2.5 });
+		expect(fitInSquare(50, 100, 10)).toEqual({ w: 5, h: 10, dx: 2.5, dy: 0 });
+	});
+});

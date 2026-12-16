@@ -48,8 +48,11 @@ export interface QrElement extends BaseElement {
 	 * Ignored otherwise.
 	 */
 	urlTemplate?: string;
-	/** Draw the Spoolman logo in the centre of the code. */
+	/** Draw a logo in the centre of the code. */
 	logo: boolean;
+	/** Which logo when `logo` is on: 'spoolman' (built-in, also when unset) or the id of
+	 * an uploaded logo. An uploaded logo that was since removed draws nothing. */
+	logoId?: string;
 }
 
 /** A text block whose `template` may contain `{placeholder}` tags resolved per spool. */

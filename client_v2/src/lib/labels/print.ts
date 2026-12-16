@@ -2,7 +2,8 @@ import Konva from 'konva';
 import { labelKind, type LabelDesign, type PrintLayout } from './types';
 import type { LabelBinding } from './template';
 import { elementToShape, qrLogoBox } from './render';
-import { getLogoImage } from './logo';
+import { fitInSquare, loadLogoImages, qrLogoId } from './logo';
+import { labelLogos } from '$lib/stores/labelLogos.svelte';
 import { layoutMargin, paperSize, sheetGrid, pxPerMmForDpi } from './paper';
 import { resolveExportFormat, type ExportedFile, type RenderedLabel } from './export';
 
@@ -48,11 +49,22 @@ export function thresholdToMono(data: Uint8ClampedArray, cutoff = MONO_CUTOFF): 
 	}
 }
 
+/** The logo images a design's QR codes need, loaded ahead of rendering. */
+export async function designLogos(design: LabelDesign): Promise<Map<string, HTMLImageElement>> {
+	const ids = design.elements.flatMap((el) => {
+		const id = el.type === 'qr' ? qrLogoId(el) : null;
+		return id ? [id] : [];
+	});
+	if (ids.length === 0) return new Map();
+	await labelLogos.load();
+	return loadLogoImages(ids, labelLogos.logos);
+}
+
 export function renderLabelDataUrl(
 	design: LabelDesign,
 	binding: LabelBinding,
 	baseUrl: string,
-	logoImage: HTMLImageElement | null,
+	logos: Map<string, HTMLImageElement>,
 	dpi: number = DEFAULT_DPI,
 	monochrome = false
 ): string {
@@ -76,18 +88,20 @@ export function renderLabelDataUrl(
 			const group = new Konva.Group({ x: spec.x, y: spec.y });
 			group.add(new Konva.Rect({ x: 0, y: 0, width: spec.size, height: spec.size, fill: '#ffffff' }));
 			group.add(new Konva.Path({ data: spec.pathData, fill: '#000000' }));
-			if (spec.logo && logoImage) {
+			const logoImage = spec.logo ? logos.get(spec.logo) : undefined;
+			if (logoImage) {
 				const box = qrLogoBox(spec.size);
+				const fit = fitInSquare(logoImage.naturalWidth, logoImage.naturalHeight, box.logo);
 				group.add(
 					new Konva.Rect({ x: box.padXY, y: box.padXY, width: box.pad, height: box.pad, fill: '#ffffff' })
 				);
 				group.add(
 					new Konva.Image({
 						image: logoImage,
-						x: box.logoXY,
-						y: box.logoXY,
-						width: box.logo,
-						height: box.logo
+						x: box.logoXY + fit.dx,
+						y: box.logoXY + fit.dy,
+						width: fit.w,
+						height: fit.h
 					})
 				);
 			}
@@ -160,9 +174,11 @@ interface PrintJob {
  */
 /** One raster per selected label, repeated for the layout's copies. */
 async function renderItems({ design, bindings, layout, baseUrl }: PrintJob): Promise<(string | null)[]> {
-	const logoImage = await getLogoImage().catch(() => null);
+	const logoImages = await designLogos(design);
 	const dpi = resolveDpi(layout);
-	const urls = bindings.map((b) => renderLabelDataUrl(design, b, baseUrl, logoImage, dpi, layout.monochrome));
+	const urls = bindings.map((b) =>
+		renderLabelDataUrl(design, b, baseUrl, logoImages, dpi, layout.monochrome)
+	);
 	const items: (string | null)[] = [];
 	for (const url of urls) for (let c = 0; c < Math.max(1, layout.copies); c++) items.push(url);
 	return items;
@@ -280,7 +296,7 @@ function downloadBytes(bytes: Uint8Array, name: string, mimeType: string) {
  */
 export async function exportLabels({ design, bindings, layout, baseUrl }: PrintJob): Promise<void> {
 	if (bindings.length === 0) return;
-	const logoImage = await getLogoImage().catch(() => null);
+	const logoImages = await designLogos(design);
 	const dpi = resolveDpi(layout);
 	const kind = labelKind(design);
 	const format = resolveExportFormat(layout.exportFormat);
@@ -289,7 +305,7 @@ export async function exportLabels({ design, bindings, layout, baseUrl }: PrintJ
 	const files: ExportedFile[] = [];
 	for (const b of bindings) {
 		const name = `spoolman-${kind}-label-${kind === 'filament' ? b.filament?.id : b.spool?.id}`;
-		const dataUrl = renderLabelDataUrl(design, b, baseUrl, logoImage, dpi, layout.monochrome);
+		const dataUrl = renderLabelDataUrl(design, b, baseUrl, logoImages, dpi, layout.monochrome);
 		const rendered: RenderedLabel = {
 			name,
 			dataUrl,

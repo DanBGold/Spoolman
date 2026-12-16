@@ -1,18 +1,110 @@
 import { asset } from '$app/paths';
+import type { QrElement } from './types';
 
-// Loads the Spoolman logo (static/spoolman.svg) once as an HTMLImageElement for
-// drawing in the centre of QR codes. Cached so every canvas/print job reuses it.
+// Logos drawn in the centre of QR codes: the built-in Spoolman logo plus any the
+// user uploaded (stored in the `label_logos` setting, see stores/labelLogos).
 
-let cached: Promise<HTMLImageElement> | null = null;
+/** Id of the built-in Spoolman logo (static/spoolman.svg). */
+export const BUILTIN_LOGO_ID = 'spoolman';
 
-export function getLogoImage(): Promise<HTMLImageElement> {
-	if (!cached) {
-		cached = new Promise((resolve, reject) => {
+export interface LabelLogo {
+	id: string;
+	name: string;
+	/** A small PNG as a data: URL. */
+	dataUrl: string;
+}
+
+/** The logo a QR element shows, or null for none. Older designs only have `logo: true`,
+ * which meant the Spoolman logo. */
+export function qrLogoId(el: Pick<QrElement, 'logo' | 'logoId'>): string | null {
+	if (!el.logo) return null;
+	return el.logoId || BUILTIN_LOGO_ID;
+}
+
+const images = new Map<string, Promise<HTMLImageElement>>();
+
+/** Load an image once per source and reuse it for every canvas and print job. */
+export function loadImage(src: string): Promise<HTMLImageElement> {
+	let p = images.get(src);
+	if (!p) {
+		p = new Promise((resolve, reject) => {
 			const img = new Image();
 			img.onload = () => resolve(img);
 			img.onerror = reject;
-			img.src = asset('/spoolman.svg');
+			img.src = src;
 		});
+		images.set(src, p);
+		p.catch(() => images.delete(src));
 	}
-	return cached;
+	return p;
+}
+
+export function getLogoImage(): Promise<HTMLImageElement> {
+	return loadImage(asset('/spoolman.svg'));
+}
+
+/** Image source for a logo id, or null if it no longer exists. */
+export function logoSrc(id: string, uploaded: LabelLogo[]): string | null {
+	if (id === BUILTIN_LOGO_ID) return asset('/spoolman.svg');
+	return uploaded.find((l) => l.id === id)?.dataUrl ?? null;
+}
+
+/** Load the images for these logo ids; missing or broken logos are left out. */
+export async function loadLogoImages(
+	ids: Iterable<string>,
+	uploaded: LabelLogo[]
+): Promise<Map<string, HTMLImageElement>> {
+	const out = new Map<string, HTMLImageElement>();
+	await Promise.all(
+		[...new Set(ids)].map(async (id) => {
+			const src = logoSrc(id, uploaded);
+			if (!src) return;
+			try {
+				out.set(id, await loadImage(src));
+			} catch {
+				// a broken image just isn't drawn
+			}
+		})
+	);
+	return out;
+}
+
+/** Fit an image inside a square box (in the box's units), keeping its shape, centred. */
+export function fitInSquare(imgW: number, imgH: number, box: number) {
+	const scale = box / Math.max(imgW || 1, imgH || 1);
+	const w = (imgW || 1) * scale;
+	const h = (imgH || 1) * scale;
+	return { w, h, dx: (box - w) / 2, dy: (box - h) / 2 };
+}
+
+/** Longest side, in pixels, uploaded logos are scaled down to before storing. */
+export const LOGO_MAX_PX = 256;
+
+/**
+ * Turn an uploaded image file into a stored logo: decoded, scaled down to at most
+ * {@link LOGO_MAX_PX} on its longest side and saved as PNG, keeping transparency.
+ */
+export async function fileToLogoDataUrl(file: File): Promise<string> {
+	const url = URL.createObjectURL(file);
+	try {
+		const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+			const i = new Image();
+			i.onload = () => resolve(i);
+			i.onerror = () => reject(new Error('not an image'));
+			i.src = url;
+		});
+		// SVGs without a size report 0; draw those at the maximum size.
+		const w0 = img.naturalWidth || LOGO_MAX_PX;
+		const h0 = img.naturalHeight || LOGO_MAX_PX;
+		const scale = Math.min(1, LOGO_MAX_PX / Math.max(w0, h0));
+		const canvas = document.createElement('canvas');
+		canvas.width = Math.max(1, Math.round(w0 * scale));
+		canvas.height = Math.max(1, Math.round(h0 * scale));
+		const ctx = canvas.getContext('2d');
+		if (!ctx) throw new Error('canvas unavailable');
+		ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+		return canvas.toDataURL('image/png');
+	} finally {
+		URL.revokeObjectURL(url);
+	}
 }

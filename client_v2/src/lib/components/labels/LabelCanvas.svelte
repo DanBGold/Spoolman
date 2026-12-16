@@ -4,7 +4,8 @@
 	import { labelKind, type LabelDesign, type LabelElement } from '$lib/labels/types';
 	import type { LabelBinding } from '$lib/labels/template';
 	import { elementToShape, qrLogoBox } from '$lib/labels/render';
-	import { getLogoImage } from '$lib/labels/logo';
+	import { fitInSquare, loadLogoImages } from '$lib/labels/logo';
+	import { labelLogos } from '$lib/stores/labelLogos.svelte';
 
 	interface Props {
 		design: LabelDesign;
@@ -34,13 +35,7 @@
 	// svelte-konva exposes the underlying Konva node as a component export.
 	let transformerRef = $state<{ node: Konva.Transformer } | undefined>();
 	let stageRef = $state<{ node: Konva.Stage } | undefined>();
-	let logoImage = $state<HTMLImageElement | null>(null);
-
-	$effect(() => {
-		getLogoImage()
-			.then((img) => (logoImage = img))
-			.catch(() => {});
-	});
+	let logoImages = $state<Map<string, HTMLImageElement>>(new Map());
 
 	const specs = $derived(
 		design.elements.map((el) => ({
@@ -51,6 +46,26 @@
 	const stageW = $derived(design.label.w * pxPerMm);
 	const stageH = $derived(design.label.h * pxPerMm);
 	const selectedType = $derived(design.elements.find((e) => e.id === selectedId)?.type);
+
+	// Load the logo images the QR codes use; re-runs when a QR's logo or the uploaded
+	// logos change.
+	$effect(() => {
+		void labelLogos.load();
+	});
+	const logoIds = $derived(
+		[...new Set(specs.flatMap(({ spec }) => (spec.kind === 'qr' && spec.logo ? [spec.logo] : [])))]
+			.sort()
+			.join('|')
+	);
+	$effect(() => {
+		const ids = logoIds ? logoIds.split('|') : [];
+		const uploaded = labelLogos.logos;
+		let stale = false;
+		void loadLogoImages(ids, uploaded).then((imgs) => {
+			if (!stale) logoImages = imgs;
+		});
+		return () => (stale = true);
+	});
 
 	// Re-attach the transformer to the selected element's node every render. Each
 	// top-level node carries its element id as a Konva name, so we look it up
@@ -178,6 +193,10 @@
 			{#each specs as { el, spec } (el.id)}
 				{#if spec.kind === 'qr'}
 					{@const box = qrLogoBox(spec.size)}
+					{@const logoImage = spec.logo ? logoImages.get(spec.logo) : undefined}
+					{@const fit = logoImage
+						? fitInSquare(logoImage.naturalWidth, logoImage.naturalHeight, box.logo)
+						: null}
 					<Group
 						name={el.id}
 						x={spec.x}
@@ -190,9 +209,15 @@
 					>
 						<Rect x={0} y={0} width={spec.size} height={spec.size} fill="#ffffff" />
 						<Path data={spec.pathData} fill="#000000" />
-						{#if spec.logo && logoImage}
+						{#if logoImage && fit}
 							<Rect x={box.padXY} y={box.padXY} width={box.pad} height={box.pad} fill="#ffffff" />
-							<Image image={logoImage} x={box.logoXY} y={box.logoXY} width={box.logo} height={box.logo} />
+							<Image
+								image={logoImage}
+								x={box.logoXY + fit.dx}
+								y={box.logoXY + fit.dy}
+								width={fit.w}
+								height={fit.h}
+							/>
 						{/if}
 					</Group>
 				{:else if spec.kind === 'text'}
