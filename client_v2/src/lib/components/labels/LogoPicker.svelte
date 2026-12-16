@@ -34,6 +34,13 @@
 			labelLogos.loaded &&
 			!uploadedSelected
 	);
+	// The built-in Spoolman logo and the uploaded ones, sorted A–Z together.
+	const sortedLogos = $derived(
+		[
+			{ id: BUILTIN_LOGO_ID, name: m['labels.logoSpoolman']() },
+			...labelLogos.logos.map((l) => ({ id: l.id, name: l.name }))
+		].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true }))
+	);
 	let fileInput = $state<HTMLInputElement | undefined>();
 	let adding = $state(false);
 
@@ -78,11 +85,10 @@
 			onchange={(e) => onchange(e.currentTarget.value)}
 		>
 			<option value="">{m['labels.logoNone']()}</option>
-			<option value={BUILTIN_LOGO_ID}>{m['labels.logoSpoolman']()}</option>
 			{#if vendorOption}
 				<option value={VENDOR_LOGO}>{vendorText ?? m['labels.logoVendor']()}</option>
 			{/if}
-			{#each labelLogos.logos as logo (logo.id)}
+			{#each sortedLogos as logo (logo.id)}
 				<option value={logo.id}>{logo.name}</option>
 			{/each}
 			{#if missing}
