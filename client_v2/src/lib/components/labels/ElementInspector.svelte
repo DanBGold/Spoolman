@@ -4,8 +4,7 @@
 	import { qrTemplate, defaultUrlTemplate } from '$lib/labels/qr';
 	import LengthInput from './LengthInput.svelte';
 	import { BUILTIN_LOGO_ID } from '$lib/labels/logo';
-	import { labelLogos } from '$lib/stores/labelLogos.svelte';
-	import { toasts } from '$lib/stores/toasts.svelte';
+	import LogoPicker from './LogoPicker.svelte';
 	import * as m from '$lib/paraglide/messages';
 
 	interface Props {
@@ -30,42 +29,11 @@
 	function update(patch: Record<string, unknown>) {
 		if (el) onchange({ ...el, ...patch } as LabelElement);
 	}
-	// --- QR centre logo -------------------------------------------------------------
-	$effect(() => {
-		void labelLogos.load();
-	});
-	// '' = no logo; otherwise the logo id ('spoolman' or an uploaded logo).
+	// '' = no logo; otherwise 'spoolman', 'vendor' or an uploaded logo's id.
 	const logoValue = $derived(el?.type === 'qr' && el.logo ? el.logoId || BUILTIN_LOGO_ID : '');
-	const uploadedSelected = $derived(labelLogos.logos.find((l) => l.id === logoValue));
-	const logoMissing = $derived(
-		logoValue !== '' && logoValue !== BUILTIN_LOGO_ID && labelLogos.loaded && !uploadedSelected
-	);
-	let logoFile = $state<HTMLInputElement | undefined>();
-	let addingLogo = $state(false);
-
 	function setLogo(value: string) {
 		if (value === '') update({ logo: false, logoId: undefined });
 		else update({ logo: true, logoId: value === BUILTIN_LOGO_ID ? undefined : value });
-	}
-	async function addLogo(file: File | undefined) {
-		if (!file) return;
-		addingLogo = true;
-		try {
-			const logo = await labelLogos.add(file);
-			setLogo(logo.id);
-		} catch (e) {
-			console.error('Adding logo failed', e);
-			toasts.error(m['labels.logoAddFailed']({ error: e instanceof Error ? e.message : String(e) }));
-		} finally {
-			addingLogo = false;
-			if (logoFile) logoFile.value = '';
-		}
-	}
-	async function removeLogo() {
-		const logo = uploadedSelected;
-		if (!logo || !confirm(m['labels.logoRemoveConfirm']({ name: logo.name }))) return;
-		await labelLogos.remove(logo.id);
-		setLogo('');
 	}
 
 	function insertField(token: string) {
@@ -118,35 +86,7 @@
 					onchange={(v) => update({ size: v })}
 				/></label
 			>
-			<label
-				>{m['labels.logo']()}
-				<select value={logoValue} onchange={(e) => setLogo(e.currentTarget.value)}>
-					<option value="">{m['labels.logoNone']()}</option>
-					<option value={BUILTIN_LOGO_ID}>{m['labels.logoSpoolman']()}</option>
-					{#each labelLogos.logos as logo (logo.id)}
-						<option value={logo.id}>{logo.name}</option>
-					{/each}
-					{#if logoMissing}
-						<option value={logoValue}>{m['labels.logoMissing']()}</option>
-					{/if}
-				</select>
-			</label>
-			<div class="logo-actions">
-				<button type="button" class="btn-sm" disabled={addingLogo} onclick={() => logoFile?.click()}
-					>{m['labels.logoAdd']()}</button
-				>
-				{#if uploadedSelected}
-					<img class="logo-thumb" src={uploadedSelected.dataUrl} alt="" />
-					<button type="button" class="btn-sm danger" onclick={removeLogo}>{m['labels.logoRemove']()}</button>
-				{/if}
-				<input
-					bind:this={logoFile}
-					type="file"
-					accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif"
-					hidden
-					onchange={(e) => addLogo(e.currentTarget.files?.[0])}
-				/>
-			</div>
+			<LogoPicker label={m['labels.logo']()} value={logoValue} onchange={setLogo} vendorOption />
 			<label
 				>{m['printing.qrcode.useHTTPUrl.label']()}
 				<select value={el.encoding} onchange={(e) => setEncoding(e.currentTarget.value)}>
@@ -470,36 +410,5 @@
 	}
 	.delete:hover {
 		background: color-mix(in srgb, var(--danger) 12%, transparent);
-	}
-	.logo-actions {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		flex-wrap: wrap;
-	}
-	.btn-sm {
-		border: 1px solid var(--border-strong);
-		background: transparent;
-		color: var(--text);
-		border-radius: 6px;
-		padding: 4px 9px;
-		font-size: 12px;
-		font-family: inherit;
-		cursor: pointer;
-	}
-	.btn-sm:disabled {
-		opacity: 0.5;
-		cursor: default;
-	}
-	.btn-sm.danger {
-		color: var(--danger, #c0392b);
-	}
-	.logo-thumb {
-		width: 24px;
-		height: 24px;
-		object-fit: contain;
-		background: #fff;
-		border: 1px solid var(--border);
-		border-radius: 4px;
 	}
 </style>

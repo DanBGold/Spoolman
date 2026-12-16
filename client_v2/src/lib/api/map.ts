@@ -37,6 +37,7 @@ export function mapVendor(v: Json): Vendor {
 		emptyWeight: v.empty_spool_weight ?? 0,
 		comment: v.comment ?? '',
 		externalId: v.external_id ?? undefined,
+		labelLogo: v.label_logo ?? undefined,
 		registeredLabel: formatShortDate(v.registered),
 		extra: v.extra ?? {}
 	};
@@ -271,6 +272,7 @@ export function vendorPatchToApi(patch: VendorPatch): Json {
 	if ('name' in patch) out.name = patch.name;
 	if ('emptyWeight' in patch) out.empty_spool_weight = patch.emptyWeight;
 	if ('comment' in patch) out.comment = patch.comment ?? '';
+	if ('labelLogo' in patch) out.label_logo = patch.labelLogo || null;
 	if ('extra' in patch) out.extra = patch.extra;
 	return out;
 }

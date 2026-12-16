@@ -1,0 +1,153 @@
+<script lang="ts">
+	// Pick a QR-code logo — None, the built-in Spoolman logo, optionally "Vendor's logo",
+	// or one of the uploaded logos — and add or remove uploaded logos. Used for a QR
+	// element in the Label Designer and for a vendor's own label logo.
+	import { BUILTIN_LOGO_ID, VENDOR_LOGO } from '$lib/labels/logo';
+	import { labelLogos } from '$lib/stores/labelLogos.svelte';
+	import { toasts } from '$lib/stores/toasts.svelte';
+	import * as m from '$lib/paraglide/messages';
+
+	interface Props {
+		/** '' = none; otherwise 'spoolman', 'vendor' or an uploaded logo's id. */
+		value: string;
+		onchange: (value: string) => void;
+		/** Text label above the list; omit when the caller labels it. */
+		label?: string;
+		/** Offer "Vendor's logo" (QR codes on labels; not for a vendor itself). */
+		vendorOption?: boolean;
+	}
+	let { value, onchange, label, vendorOption = false }: Props = $props();
+
+	$effect(() => {
+		void labelLogos.load();
+	});
+
+	const uploadedSelected = $derived(labelLogos.logos.find((l) => l.id === value));
+	const missing = $derived(
+		value !== '' &&
+			value !== BUILTIN_LOGO_ID &&
+			!(vendorOption && value === VENDOR_LOGO) &&
+			labelLogos.loaded &&
+			!uploadedSelected
+	);
+	let fileInput = $state<HTMLInputElement | undefined>();
+	let adding = $state(false);
+
+	async function add(file: File | undefined) {
+		if (!file) return;
+		adding = true;
+		try {
+			const logo = await labelLogos.add(file);
+			onchange(logo.id);
+		} catch (e) {
+			console.error('Adding logo failed', e);
+			toasts.error(m['labels.logoAddFailed']({ error: e instanceof Error ? e.message : String(e) }));
+		} finally {
+			adding = false;
+			if (fileInput) fileInput.value = '';
+		}
+	}
+	async function remove() {
+		const logo = uploadedSelected;
+		if (!logo || !confirm(m['labels.logoRemoveConfirm']({ name: logo.name }))) return;
+		await labelLogos.remove(logo.id);
+		onchange('');
+	}
+</script>
+
+<div class="logo-picker">
+	{#snippet picker()}
+		<select
+			{value}
+			aria-label={label ?? m['labels.logo']()}
+			onchange={(e) => onchange(e.currentTarget.value)}
+		>
+			<option value="">{m['labels.logoNone']()}</option>
+			<option value={BUILTIN_LOGO_ID}>{m['labels.logoSpoolman']()}</option>
+			{#if vendorOption}
+				<option value={VENDOR_LOGO}>{m['labels.logoVendor']()}</option>
+			{/if}
+			{#each labelLogos.logos as logo (logo.id)}
+				<option value={logo.id}>{logo.name}</option>
+			{/each}
+			{#if missing}
+				<option {value}>{m['labels.logoMissing']()}</option>
+			{/if}
+		</select>
+	{/snippet}
+	{#if label}
+		<label>{label}{@render picker()}</label>
+	{:else}
+		{@render picker()}
+	{/if}
+	<div class="logo-actions">
+		<button type="button" class="btn-sm" disabled={adding} onclick={() => fileInput?.click()}
+			>{m['labels.logoAdd']()}</button
+		>
+		{#if uploadedSelected}
+			<img class="logo-thumb" src={uploadedSelected.dataUrl} alt="" />
+			<button type="button" class="btn-sm danger" onclick={remove}>{m['labels.logoRemove']()}</button>
+		{/if}
+		<input
+			bind:this={fileInput}
+			type="file"
+			accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif"
+			hidden
+			onchange={(e) => add(e.currentTarget.files?.[0])}
+		/>
+	</div>
+</div>
+
+<style>
+	.logo-picker {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	label {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	select {
+		border: 1px solid var(--border-strong);
+		background: var(--bg, transparent);
+		border-radius: 7px;
+		padding: 7px 8px;
+		color: var(--text);
+		font-size: 13px;
+		font-family: inherit;
+		max-width: 260px;
+	}
+	.logo-actions {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-wrap: wrap;
+	}
+	.btn-sm {
+		border: 1px solid var(--border-strong);
+		background: transparent;
+		color: var(--text);
+		border-radius: 6px;
+		padding: 4px 9px;
+		font-size: 12px;
+		font-family: inherit;
+		cursor: pointer;
+	}
+	.btn-sm:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+	.btn-sm.danger {
+		color: var(--danger, #c0392b);
+	}
+	.logo-thumb {
+		width: 24px;
+		height: 24px;
+		object-fit: contain;
+		background: #fff;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+	}
+</style>

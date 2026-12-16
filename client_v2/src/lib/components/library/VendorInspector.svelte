@@ -21,6 +21,7 @@
 	import { live } from '$lib/api/live';
 	import { classifyDeleteFailure, planVendorDelete } from '$lib/library/deletion';
 	import { toasts } from '$lib/stores/toasts.svelte';
+	import LogoPicker from '$lib/components/labels/LogoPicker.svelte';
 	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
 	import { trackSave } from '$lib/utils/autosave';
 	import * as m from '$lib/paraglide/messages';
@@ -185,6 +186,9 @@
 				{#if vendor.externalId}
 					<Field label={m['vendor.fields.externalId']()} mono>{vendor.externalId}</Field>
 				{/if}
+				<Field label={m['vendor.fields.labelLogo']()} help={m['vendor.fieldsHelp.labelLogo']()}>
+					<LogoPicker value={vendor.labelLogo ?? ''} onchange={(v) => set({ labelLogo: v || undefined })} />
+				</Field>
 				<Field label={m['vendor.fields.registered']()}>{vendor.registeredLabel}</Field>
 				<Field label={m['vendor.fields.comment']()}>
 					<EditableField value={vendor.comment} linkify oninput={(v) => set({ comment: v })} />

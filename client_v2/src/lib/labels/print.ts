@@ -2,7 +2,7 @@ import Konva from 'konva';
 import { labelKind, type LabelDesign, type PrintLayout } from './types';
 import type { LabelBinding } from './template';
 import { elementToShape, qrLogoBox } from './render';
-import { fitInSquare, loadLogoImages, qrLogoId } from './logo';
+import { fitInSquare, loadLogoImages, qrLogoId, resolveLogoId } from './logo';
 import { labelLogos } from '$lib/stores/labelLogos.svelte';
 import { layoutMargin, paperSize, sheetGrid, pxPerMmForDpi } from './paper';
 import { resolveExportFormat, type ExportedFile, type RenderedLabel } from './export';
@@ -50,10 +50,18 @@ export function thresholdToMono(data: Uint8ClampedArray, cutoff = MONO_CUTOFF): 
 }
 
 /** The logo images a design's QR codes need, loaded ahead of rendering. */
-export async function designLogos(design: LabelDesign): Promise<Map<string, HTMLImageElement>> {
+export async function designLogos(
+	design: LabelDesign,
+	bindings: LabelBinding[]
+): Promise<Map<string, HTMLImageElement>> {
 	const ids = design.elements.flatMap((el) => {
-		const id = el.type === 'qr' ? qrLogoId(el) : null;
-		return id ? [id] : [];
+		const choice = el.type === 'qr' ? qrLogoId(el) : null;
+		if (!choice) return [];
+		// "Vendor's logo" needs each label's own vendor logo.
+		return bindings.flatMap((b) => {
+			const id = resolveLogoId(choice, b.vendor?.labelLogo);
+			return id ? [id] : [];
+		});
 	});
 	if (ids.length === 0) return new Map();
 	await labelLogos.load();
@@ -174,7 +182,7 @@ interface PrintJob {
  */
 /** One raster per selected label, repeated for the layout's copies. */
 async function renderItems({ design, bindings, layout, baseUrl }: PrintJob): Promise<(string | null)[]> {
-	const logoImages = await designLogos(design);
+	const logoImages = await designLogos(design, bindings);
 	const dpi = resolveDpi(layout);
 	const urls = bindings.map((b) =>
 		renderLabelDataUrl(design, b, baseUrl, logoImages, dpi, layout.monochrome)
@@ -296,7 +304,7 @@ function downloadBytes(bytes: Uint8Array, name: string, mimeType: string) {
  */
 export async function exportLabels({ design, bindings, layout, baseUrl }: PrintJob): Promise<void> {
 	if (bindings.length === 0) return;
-	const logoImages = await designLogos(design);
+	const logoImages = await designLogos(design, bindings);
 	const dpi = resolveDpi(layout);
 	const kind = labelKind(design);
 	const format = resolveExportFormat(layout.exportFormat);

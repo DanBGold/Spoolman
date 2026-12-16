@@ -38,6 +38,9 @@ export interface Vendor {
 	comment: string;
 	/** SpoolmanDB id if this vendor was imported from the external database. */
 	externalId?: string;
+	/** Logo for label QR codes set to "Vendor's logo": 'spoolman' or an uploaded logo's
+	 * id (see labels/logo.ts). Unset = no logo. */
+	labelLogo?: string;
 	/** Human label for registration date, e.g. "Jan 14". */
 	registeredLabel: string;
 	extra: Extra;

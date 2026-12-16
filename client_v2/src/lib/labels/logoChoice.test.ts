@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
 
-const { BUILTIN_LOGO_ID, fitInSquare, logoSrc, qrLogoId } = await import('./logo');
+const { BUILTIN_LOGO_ID, VENDOR_LOGO, fitInSquare, logoSrc, qrLogoId, resolveLogoId } =
+	await import('./logo');
 
 describe('QR logo choice', () => {
 	it('reads old designs (logo: true) as the Spoolman logo, and off as none', () => {
@@ -19,5 +20,11 @@ describe('QR logo choice', () => {
 	it('fits wide and tall images inside the square, centred', () => {
 		expect(fitInSquare(200, 100, 10)).toEqual({ w: 10, h: 5, dx: 0, dy: 2.5 });
 		expect(fitInSquare(50, 100, 10)).toEqual({ w: 5, h: 10, dx: 2.5, dy: 0 });
+	});
+	it("resolves Vendor's logo per label, and leaves other choices alone", () => {
+		expect(resolveLogoId(VENDOR_LOGO, 'abc')).toBe('abc');
+		expect(resolveLogoId(VENDOR_LOGO, undefined)).toBeNull();
+		expect(resolveLogoId(BUILTIN_LOGO_ID, 'abc')).toBe(BUILTIN_LOGO_ID);
+		expect(resolveLogoId(null, 'abc')).toBeNull();
 	});
 });

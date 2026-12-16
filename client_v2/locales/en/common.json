@@ -261,6 +261,7 @@
     "labels.logoRemove": "Remove logo",
     "labels.logoRemoveConfirm": "Remove the logo \"{name}\"? QR codes using it will show no logo.",
     "labels.logoSpoolman": "Spoolman",
+    "labels.logoVendor": "Vendor's logo",
     "labels.selectDesign": "Select label design",
     "labels.designerDesc": "Design QR-code labels with any spool, filament, or vendor field, then print them on sheets or a label printer. Designs are saved on the server.",
     "labels.designerTitle": "Label Designer",
@@ -791,9 +792,11 @@
     "vendor.fields.emptySpoolWeight": "Empty Spool Weight",
     "vendor.fields.externalId": "External ID",
     "vendor.fields.id": "ID",
+    "vendor.fields.labelLogo": "QR label logo",
     "vendor.fields.name": "Name",
     "vendor.fields.registered": "Registered",
     "vendor.showAsList": "Show as a list",
     "vendor.fieldsHelp.emptySpoolWeight": "The weight of an empty spool from this manufacturer.",
+    "vendor.fieldsHelp.labelLogo": "Drawn in the middle of label QR codes whose logo is set to \"Vendor's logo\".",
     "yes": "Yes"
 }

@@ -1,5 +1,5 @@
 import type { LabelElement, LabelKind } from './types';
-import { qrLogoId } from './logo';
+import { qrLogoId, resolveLogoId } from './logo';
 import { resolveTemplate, type LabelBinding } from './template';
 import { qrContent, qrPathData, qrTemplate } from './qr';
 
@@ -100,7 +100,7 @@ export function elementToShape(el: LabelElement, ctx: RenderContext): ShapeSpec 
 				y: el.y,
 				size: el.size,
 				pathData: qrPathData(content, el.ec, el.size),
-				logo: qrLogoId(el)
+				logo: resolveLogoId(qrLogoId(el), ctx.binding?.vendor?.labelLogo)
 			};
 		}
 		case 'text': {

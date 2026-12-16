@@ -35,6 +35,10 @@ class Vendor(Base):
     comment: Mapped[str | None] = mapped_column(String(1024))
     filaments: Mapped[list["Filament"]] = relationship(back_populates="vendor")
     external_id: Mapped[str | None] = mapped_column(String(256))
+    label_logo: Mapped[str | None] = mapped_column(
+        String(64),
+        comment="Logo for label QR codes: 'spoolman' or the id of an uploaded logo (label_logos setting).",
+    )
     extra: Mapped[list["VendorField"]] = relationship(
         back_populates="vendor",
         cascade="save-update, merge, delete, delete-orphan",

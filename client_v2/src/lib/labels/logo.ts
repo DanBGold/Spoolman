@@ -6,6 +6,15 @@ import type { QrElement } from './types';
 
 /** Id of the built-in Spoolman logo (static/spoolman.svg). */
 export const BUILTIN_LOGO_ID = 'spoolman';
+/** QR logo choice meaning "the label's vendor's logo" (Vendor › QR label logo). */
+export const VENDOR_LOGO = 'vendor';
+
+/** The actual logo a QR choice draws for one label: the vendor choice resolves to that
+ * vendor's logo (none if it has none or there's no vendor). */
+export function resolveLogoId(choice: string | null, vendorLogo: string | undefined | null): string | null {
+	if (choice === VENDOR_LOGO) return vendorLogo || null;
+	return choice;
+}
 
 export interface LabelLogo {
 	id: string;
