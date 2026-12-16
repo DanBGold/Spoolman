@@ -87,6 +87,33 @@ async def create(
     return LabelLogo.from_db(item)
 
 
+class LabelLogoUpdateParameters(BaseModel):
+    name: str = Field(min_length=1, max_length=128, description="New name shown in the logo pickers.")
+
+
+@router.patch(
+    "/{logo_id}",
+    name="Rename label logo",
+    description="Rename a logo. Its id, and so everything using it, stays the same.",
+    response_model=LabelLogo,
+    responses={404: {"model": Message}},
+)
+async def rename(
+    db: Annotated[AsyncSession, Depends(get_db_session)],
+    logo_id: str,
+    body: LabelLogoUpdateParameters,
+) -> LabelLogo | JSONResponse:
+    """Rename a logo."""
+    item = await db.get(models.LabelLogo, logo_id)
+    if item is None:
+        return JSONResponse(status_code=404, content=Message(message=f"No label logo {logo_id}.").model_dump())
+    old = item.name
+    item.name = body.name.strip() or old
+    await db.commit()
+    logger.info("Renamed label logo %r to %r (%s).", old, item.name, logo_id)
+    return LabelLogo.from_db(item)
+
+
 @router.delete(
     "/{logo_id}",
     name="Delete label logo",

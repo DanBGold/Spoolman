@@ -48,3 +48,14 @@ def test_many_logos_fit() -> None:
         ids.append(result.json()["id"])
     for logo_id in ids:
         httpx.delete(f"{URL}/api/v1/label-logo/{logo_id}").raise_for_status()
+
+
+def test_label_logo_rename() -> None:
+    logo = httpx.post(f"{URL}/api/v1/label-logo", json={"name": "Old", "data_url": PNG}).json()
+    result = httpx.patch(f"{URL}/api/v1/label-logo/{logo['id']}", json={"name": "New name"})
+    result.raise_for_status()
+    assert result.json() == {**logo, "name": "New name"}
+    assert any(item["name"] == "New name" for item in httpx.get(f"{URL}/api/v1/label-logo").json())
+    assert httpx.patch(f"{URL}/api/v1/label-logo/{logo['id']}", json={"name": ""}).status_code == 422
+    assert httpx.patch(f"{URL}/api/v1/label-logo/nope", json={"name": "x"}).status_code == 404
+    httpx.delete(f"{URL}/api/v1/label-logo/{logo['id']}").raise_for_status()

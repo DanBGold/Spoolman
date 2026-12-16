@@ -1,4 +1,4 @@
-import { deleteJson, getJson, postJson } from '$lib/api/http';
+import { deleteJson, getJson, patchJson, postJson } from '$lib/api/http';
 import { fileToLogoDataUrl, type LabelLogo } from '$lib/labels/logo';
 
 // The user's uploaded QR logos, stored on the server (/label-logo, one row each) so every
@@ -40,6 +40,11 @@ class LabelLogos {
 		const saved = fromApi(await postJson<ApiLogo>('/label-logo', { name, data_url: dataUrl }));
 		this.logos = [...this.logos.filter((l) => l.id !== saved.id), saved];
 		return saved;
+	}
+
+	async rename(id: string, name: string): Promise<void> {
+		const saved = fromApi(await patchJson<ApiLogo>(`/label-logo/${encodeURIComponent(id)}`, { name }));
+		this.logos = this.logos.map((l) => (l.id === id ? saved : l));
 	}
 
 	async remove(id: string): Promise<void> {

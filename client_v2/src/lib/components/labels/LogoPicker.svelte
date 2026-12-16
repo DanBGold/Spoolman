@@ -64,6 +64,18 @@
 		if (body && typeof body.message === 'string') return body.message;
 		return e instanceof Error ? e.message : String(e);
 	}
+	async function rename() {
+		const logo = uploadedSelected;
+		if (!logo) return;
+		const name = prompt(m['labels.logoRenamePrompt'](), logo.name)?.trim();
+		if (!name || name === logo.name) return;
+		try {
+			await labelLogos.rename(logo.id, name.slice(0, 128));
+		} catch (e) {
+			console.error('Renaming logo failed', e);
+			toasts.error(m['labels.logoRenameFailed']({ error: errorText(e) }));
+		}
+	}
 	async function remove() {
 		const logo = uploadedSelected;
 		if (!logo || !confirm(m['labels.logoRemoveConfirm']({ name: logo.name }))) return;
@@ -107,6 +119,7 @@
 		>
 		{#if uploadedSelected}
 			<img class="logo-thumb" src={uploadedSelected.dataUrl} alt="" />
+			<button type="button" class="btn-sm" onclick={rename}>{m['labels.logoRename']()}</button>
 			<button type="button" class="btn-sm danger" onclick={remove}>{m['labels.logoRemove']()}</button>
 		{/if}
 		<input
