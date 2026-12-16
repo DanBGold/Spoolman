@@ -119,6 +119,17 @@ class Spool(Base):
     )
 
 
+class LabelLogo(Base):
+    """An image the user uploaded for the centre of label QR codes."""
+
+    __tablename__ = "label_logo"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    registered: Mapped[datetime] = mapped_column()
+    name: Mapped[str] = mapped_column(String(128))
+    data_url: Mapped[str] = mapped_column(Text(), comment="The image as a data: URL (small PNG or JPEG).")
+
+
 class Setting(Base):
     __tablename__ = "setting"
 

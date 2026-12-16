@@ -260,6 +260,7 @@
     "labels.logoNone": "None",
     "labels.logoRemove": "Remove logo",
     "labels.logoRemoveConfirm": "Remove the logo \"{name}\"? QR codes using it will show no logo.",
+    "labels.logoRemoveFailed": "Couldn't remove the logo: {error}",
     "labels.logoSpoolman": "Spoolman",
     "labels.logoVendor": "Vendor's logo",
     "labels.selectDesign": "Select label design",

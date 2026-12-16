@@ -16,7 +16,21 @@ from spoolman.exceptions import ItemNotFoundError
 from spoolman.externaldb import get_external_db_name
 from spoolman.ws import websocket_manager
 
-from . import export, externaldb, field, filament, models, other, printing, search, setting, spool, tag, vendor
+from . import (
+    export,
+    externaldb,
+    field,
+    filament,
+    label_logo,
+    models,
+    other,
+    printing,
+    search,
+    setting,
+    spool,
+    tag,
+    vendor,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,3 +133,4 @@ app.include_router(export.router)
 app.include_router(search.router)
 app.include_router(tag.router)
 app.include_router(printing.router)
+app.include_router(label_logo.router)

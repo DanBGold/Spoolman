@@ -1,29 +1,27 @@
-import { getJson } from '$lib/api/http';
-import { parseSetting, setSetting, type SettingResponse } from '$lib/api/settings';
+import { deleteJson, getJson, postJson } from '$lib/api/http';
 import { fileToLogoDataUrl, type LabelLogo } from '$lib/labels/logo';
 
-// The user's uploaded QR logos, kept in the `label_logos` server setting so every
-// device sees the same list. The built-in Spoolman logo isn't stored here.
+// The user's uploaded QR logos, stored on the server (/label-logo, one row each) so every
+// device shares them. The built-in Spoolman logo isn't stored there.
 
-function uid(): string {
-	return typeof crypto !== 'undefined' && crypto.randomUUID
-		? crypto.randomUUID()
-		: `l-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+interface ApiLogo {
+	id: string;
+	name: string;
+	data_url: string;
 }
+const fromApi = (l: ApiLogo): LabelLogo => ({ id: l.id, name: l.name, dataUrl: l.data_url });
 
 class LabelLogos {
 	logos = $state<LabelLogo[]>([]);
 	loaded = $state(false);
 	#loading: Promise<void> | null = null;
 
-	load(): Promise<void> {
-		if (!this.#loading) {
-			this.#loading = getJson<SettingResponse>('/setting/label_logos')
-				.then((s) => {
-					const v = parseSetting<unknown>(s, []);
-					this.logos = Array.isArray(v)
-						? (v as LabelLogo[]).filter((l) => l && typeof l.id === 'string' && typeof l.dataUrl === 'string')
-						: [];
+	/** Fetch the list. `force` re-reads it (pickers do, so logos added elsewhere show up). */
+	load(force = false): Promise<void> {
+		if (!this.#loading || force) {
+			this.#loading = getJson<ApiLogo[]>('/label-logo')
+				.then((list) => {
+					this.logos = Array.isArray(list) ? list.map(fromApi) : [];
 				})
 				.catch((e) => {
 					console.error('Failed to load label logos', e);
@@ -34,26 +32,19 @@ class LabelLogos {
 		return this.#loading;
 	}
 
-	private async persist(): Promise<void> {
-		await setSetting('label_logos', $state.snapshot(this.logos));
-	}
-
-	/** Add an image file as a logo (named after the file); returns it. */
+	/** Upload an image file as a logo (named after the file); returns it once saved. */
 	async add(file: File): Promise<LabelLogo> {
-		await this.load();
-		const logo: LabelLogo = {
-			id: uid(),
-			name: file.name.replace(/\.[^.]+$/, '') || 'Logo',
-			dataUrl: await fileToLogoDataUrl(file)
-		};
-		this.logos = [...this.logos, logo];
-		await this.persist();
-		return logo;
+		const name = file.name.replace(/\.[^.]+$/, '').slice(0, 128) || 'Logo';
+		const dataUrl = await fileToLogoDataUrl(file);
+		// Only listed once the server has stored it, so a refused upload never lingers.
+		const saved = fromApi(await postJson<ApiLogo>('/label-logo', { name, data_url: dataUrl }));
+		this.logos = [...this.logos.filter((l) => l.id !== saved.id), saved];
+		return saved;
 	}
 
 	async remove(id: string): Promise<void> {
+		await deleteJson(`/label-logo/${encodeURIComponent(id)}`);
 		this.logos = this.logos.filter((l) => l.id !== id);
-		await this.persist();
 	}
 }
 

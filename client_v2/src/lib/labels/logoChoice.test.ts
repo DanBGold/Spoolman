@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/paths', () => ({ asset: (p: string) => p }));
 
-const { BUILTIN_LOGO_ID, VENDOR_LOGO, fitInSquare, logoSrc, qrLogoId, resolveLogoId } =
+const { BUILTIN_LOGO_ID, VENDOR_LOGO, fitInSquare, hasTransparency, logoSrc, qrLogoId, resolveLogoId } =
 	await import('./logo');
 
 describe('QR logo choice', () => {
@@ -26,5 +26,9 @@ describe('QR logo choice', () => {
 		expect(resolveLogoId(VENDOR_LOGO, undefined)).toBeNull();
 		expect(resolveLogoId(BUILTIN_LOGO_ID, 'abc')).toBe(BUILTIN_LOGO_ID);
 		expect(resolveLogoId(null, 'abc')).toBeNull();
+	});
+	it('keeps PNG only for images with see-through pixels', () => {
+		expect(hasTransparency(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255]))).toBe(false);
+		expect(hasTransparency(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 0]))).toBe(true);
 	});
 });

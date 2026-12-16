@@ -18,8 +18,10 @@
 	}
 	let { value, onchange, label, vendorOption = false }: Props = $props();
 
+	// Re-read the list whenever a picker appears, so logos added on another page, tab or
+	// device show up without reloading the app.
 	$effect(() => {
-		void labelLogos.load();
+		void labelLogos.load(true);
 	});
 
 	const uploadedSelected = $derived(labelLogos.logos.find((l) => l.id === value));
@@ -41,17 +43,28 @@
 			onchange(logo.id);
 		} catch (e) {
 			console.error('Adding logo failed', e);
-			toasts.error(m['labels.logoAddFailed']({ error: e instanceof Error ? e.message : String(e) }));
+			toasts.error(m['labels.logoAddFailed']({ error: errorText(e) }));
 		} finally {
 			adding = false;
 			if (fileInput) fileInput.value = '';
 		}
 	}
+	// The server's own message when it refused the upload, else the error text.
+	function errorText(e: unknown): string {
+		const body = (e as { body?: { message?: unknown } })?.body;
+		if (body && typeof body.message === 'string') return body.message;
+		return e instanceof Error ? e.message : String(e);
+	}
 	async function remove() {
 		const logo = uploadedSelected;
 		if (!logo || !confirm(m['labels.logoRemoveConfirm']({ name: logo.name }))) return;
-		await labelLogos.remove(logo.id);
-		onchange('');
+		try {
+			await labelLogos.remove(logo.id);
+			onchange('');
+		} catch (e) {
+			console.error('Removing logo failed', e);
+			toasts.error(m['labels.logoRemoveFailed']({ error: errorText(e) }));
+		}
 	}
 </script>
 

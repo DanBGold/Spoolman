@@ -67,8 +67,6 @@ register_setting("print_presets", SettingType.ARRAY, json.dumps([]))
 register_setting("label_designs", SettingType.ARRAY, json.dumps([]))
 # Saved table-report designs for the report generator, stored like label_designs.
 register_setting("report_designs", SettingType.ARRAY, json.dumps([]))
-# Logos uploaded for the centre of label QR codes: [{"id", "name", "dataUrl"}] (small PNGs).
-register_setting("label_logos", SettingType.ARRAY, json.dumps([]))
 # Units the label designer shows lengths in ("metric" = mm, "imperial" = inches).
 # Designs are always stored in mm; this only changes display and entry.
 register_setting("label_units", SettingType.STRING, json.dumps("metric"))

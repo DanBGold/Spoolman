@@ -86,12 +86,14 @@ export function fitInSquare(imgW: number, imgH: number, box: number) {
 	return { w, h, dx: (box - w) / 2, dy: (box - h) / 2 };
 }
 
-/** Longest side, in pixels, uploaded logos are scaled down to before storing. */
-export const LOGO_MAX_PX = 256;
+/** Longest side, in pixels, uploaded logos are scaled down to before storing — enough
+ * for the logo in a large QR code at 600 dpi. */
+export const LOGO_MAX_PX = 200;
 
 /**
  * Turn an uploaded image file into a stored logo: decoded, scaled down to at most
- * {@link LOGO_MAX_PX} on its longest side and saved as PNG, keeping transparency.
+ * {@link LOGO_MAX_PX} on its longest side, and saved as PNG when it has transparency
+ * (keeps the see-through parts) or as a much smaller JPEG when it doesn't.
  */
 export async function fileToLogoDataUrl(file: File): Promise<string> {
 	const url = URL.createObjectURL(file);
@@ -99,7 +101,7 @@ export async function fileToLogoDataUrl(file: File): Promise<string> {
 		const img = await new Promise<HTMLImageElement>((resolve, reject) => {
 			const i = new Image();
 			i.onload = () => resolve(i);
-			i.onerror = () => reject(new Error('not an image'));
+			i.onerror = () => reject(new Error('the file is not an image this browser can open'));
 			i.src = url;
 		});
 		// SVGs without a size report 0; draw those at the maximum size.
@@ -112,8 +114,26 @@ export async function fileToLogoDataUrl(file: File): Promise<string> {
 		const ctx = canvas.getContext('2d');
 		if (!ctx) throw new Error('canvas unavailable');
 		ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-		return canvas.toDataURL('image/png');
+		if (hasTransparency(ctx.getImageData(0, 0, canvas.width, canvas.height).data)) {
+			return canvas.toDataURL('image/png');
+		}
+		// JPEG has no transparency: paint on white first so nothing turns black.
+		const flat = document.createElement('canvas');
+		flat.width = canvas.width;
+		flat.height = canvas.height;
+		const fctx = flat.getContext('2d');
+		if (!fctx) throw new Error('canvas unavailable');
+		fctx.fillStyle = '#ffffff';
+		fctx.fillRect(0, 0, flat.width, flat.height);
+		fctx.drawImage(canvas, 0, 0);
+		return flat.toDataURL('image/jpeg', 0.9);
 	} finally {
 		URL.revokeObjectURL(url);
 	}
+}
+
+/** Whether any pixel is (partly) see-through. */
+export function hasTransparency(rgba: Uint8ClampedArray): boolean {
+	for (let i = 3; i < rgba.length; i += 4) if (rgba[i] < 255) return true;
+	return false;
 }
