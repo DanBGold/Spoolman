@@ -360,6 +360,7 @@
     "labels.unitsImperial": "Imperial (in)",
     "labels.unitsMetric": "Metric (mm)",
     "labels.unknownFilament": "Unknown filament",
+    "labels.unsavedConfirm": "This label design has unsaved changes. Discard them?",
     "labels.wMm": "W",
     "labels.widthMm": "Width",
     "labels.wrapText": "Wrap text",

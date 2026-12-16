@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/stores';
 	import Button from '$components/Button.svelte';
 	import LabelDesigner from '$components/labels/LabelDesigner.svelte';
@@ -92,13 +93,38 @@
 
 	const dirty = $derived(working !== null && JSON.stringify(working) !== savedSnapshot);
 
+	/** Ask before throwing away unsaved edits; true when it's fine to proceed. */
+	function okToDiscard(): boolean {
+		return !dirty || confirm(m['labels.unsavedConfirm']());
+	}
+
+	// Leaving the page (another tab, a link, closing or reloading the browser tab).
+	beforeNavigate((nav) => {
+		if (!dirty) return;
+		if (nav.type === 'leave') {
+			nav.cancel(); // shows the browser's own "leave site?" dialog
+			return;
+		}
+		if (!confirm(m['labels.unsavedConfirm']())) nav.cancel();
+	});
+
+	// Picking another design from the list; on "keep editing" the list snaps back.
+	function chooseDesign(select: HTMLSelectElement) {
+		if (!okToDiscard()) {
+			select.value = selectedId ?? '';
+			return;
+		}
+		selectDesign(select.value);
+	}
+
 	async function newDesign() {
+		if (!okToDiscard()) return;
 		const d = await labelDesigns.create();
 		selectDesign(d.id);
 		tab = 'design';
 	}
 	async function duplicate() {
-		if (!selectedId) return;
+		if (!selectedId || !okToDiscard()) return;
 		const d = await labelDesigns.duplicate(selectedId);
 		if (d) selectDesign(d.id);
 	}
@@ -124,6 +150,12 @@
 	}
 </script>
 
+<svelte:window
+	onbeforeunload={(e) => {
+		if (dirty) e.preventDefault();
+	}}
+/>
+
 <svelte:head>
 	<title>{m['documentTitle.labels.list']()}</title>
 </svelte:head>
@@ -137,7 +169,7 @@
 			<select
 				aria-label={m['labels.selectDesign']()}
 				value={selectedId ?? ''}
-				onchange={(e) => selectDesign(e.currentTarget.value)}
+				onchange={(e) => chooseDesign(e.currentTarget)}
 				disabled={labelDesigns.designs.length === 0}
 			>
 				{#if labelDesigns.designs.length === 0}
