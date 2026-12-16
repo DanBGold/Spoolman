@@ -156,6 +156,13 @@ async def test_list_and_print_via_fake_cups(monkeypatch: pytest.MonkeyPatch, tmp
         assert b"Labels" in attrs
         assert struct.pack(">i", 2) in attrs
         assert document == b"%PDF-1.7 test"
+        # Normal jobs leave the page order to the printer; label sheets ask for page 1 first.
+        assert b"outputorder" not in attrs
+        await printing.print_pdf("HP_Color_LaserJet_M479", b"%PDF", title="Sheet", first_page_first=True)
+        _, attrs, document = cups.jobs[1]
+        assert bytes([TAG_JOB]) in attrs
+        assert _attr(TAG_NAME, "outputorder", b"normal") in attrs
+        assert document == b"%PDF"
     finally:
         server.close()
         await server.wait_closed()

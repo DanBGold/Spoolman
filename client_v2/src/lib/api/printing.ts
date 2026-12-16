@@ -34,9 +34,17 @@ export function printOnServer(
 	html: string,
 	title: string,
 	copies = 1,
-	printer?: string
+	printer?: string,
+	firstPageFirst = false
 ): Promise<PrintResult> {
-	return postJson<PrintResult>('/print', { html, title, copies, ...(printer ? { printer } : {}) });
+	return postJson<PrintResult>('/print', {
+		html,
+		title,
+		copies,
+		...(printer ? { printer } : {}),
+		// Page 1 first even on face-up printers that print in reverse (label sheets).
+		...(firstPageFirst ? { first_page_first: true } : {})
+	});
 }
 
 /** The server's own message for a failed print (e.g. "printer is offline"). */

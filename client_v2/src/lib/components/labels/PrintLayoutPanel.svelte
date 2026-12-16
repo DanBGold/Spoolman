@@ -360,7 +360,11 @@
 		try {
 			const html = await buildLabelPrintDocument({ design, bindings, layout, baseUrl: settings.baseUrl });
 			const count = bindings.length * Math.max(1, layout.copies);
-			await serverPrinter.print(html, `Spoolman labels (${count})`, printer);
+			// On a sheet, page 1 carries the skipped (already used) positions and goes on
+			// the part-used sheet on top of the tray, so it must print first.
+			await serverPrinter.print(html, `Spoolman labels (${count})`, printer, {
+				firstPageFirst: layout.mode === 'sheet'
+			});
 		} catch (e) {
 			console.error('Server print failed', e);
 		} finally {

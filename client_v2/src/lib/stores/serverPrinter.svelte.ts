@@ -79,10 +79,15 @@ class ServerPrinter {
 	 * Print a self-contained HTML document on the server's printer, with a toast for the
 	 * outcome. Returns whether the job was accepted.
 	 */
-	async print(html: string, title: string, printer?: string): Promise<boolean> {
+	async print(
+		html: string,
+		title: string,
+		printer?: string,
+		opts: { firstPageFirst?: boolean } = {}
+	): Promise<boolean> {
 		this.sending = true;
 		try {
-			const r = await printOnServer(html, title, 1, printer);
+			const r = await printOnServer(html, title, 1, printer, opts.firstPageFirst);
 			const name = this.status?.printers.find((p) => p.name === r.printer)?.description || r.printer;
 			toasts.success(m['printing.sent']({ printer: name, job: String(r.job_id) }));
 			return true;

@@ -49,6 +49,13 @@ class PrintRequest(BaseModel):
     title: str = Field("Spoolman", max_length=255, description="Job name shown in the print queue.")
     printer: str | None = Field(None, description="Queue to print to; defaults to the configured printer.")
     copies: int = Field(1, ge=1, le=99, description="Number of copies.")
+    first_page_first: bool = Field(
+        default=False,
+        description=(
+            "Print page 1 first even on printers that normally print in reverse (face-up output), "
+            "e.g. label sheets whose first page skips used positions."
+        ),
+    )
 
 
 class PrintResult(BaseModel):
@@ -125,7 +132,13 @@ async def print_document(
                 content=Message(message=f"Unknown printer: {printer or '(none set up)'}").model_dump(),
             )
         pdf = await printing.html_to_pdf(body.html)
-        job_id = await printing.print_pdf(printer, pdf, title=body.title, copies=body.copies)
+        job_id = await printing.print_pdf(
+            printer,
+            pdf,
+            title=body.title,
+            copies=body.copies,
+            first_page_first=body.first_page_first,
+        )
     except printing.PrintingError as e:
         logger.warning("Printing failed: %s", e)
         return JSONResponse(status_code=503, content=Message(message=str(e)).model_dump())

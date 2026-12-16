@@ -257,8 +257,24 @@ async def list_printers() -> list[Printer]:
     return printers
 
 
-async def print_pdf(printer: str, pdf: bytes, *, title: str, copies: int = 1) -> int:
-    """Submit a PDF to a print queue; returns the CUPS job id."""
+async def print_pdf(
+    printer: str,
+    pdf: bytes,
+    *,
+    title: str,
+    copies: int = 1,
+    first_page_first: bool = False,
+) -> int:
+    """Submit a PDF to a print queue; returns the CUPS job id.
+
+    CUPS prints face-up printers (e.g. the Epson ET-1910) last page first so the output
+    stacks in order. `first_page_first` overrides that (CUPS' outputorder=normal) for jobs
+    where the first sheet matters more than the stack, such as label sheets whose first
+    page skips positions already used on a part-used sheet loaded on top of the tray.
+    """
+    job_attrs = [(TAG_INTEGER, "copies", [_int(max(1, copies))])]
+    if first_page_first:
+        job_attrs.append((TAG_NAME, "outputorder", [b"normal"]))
     body = encode_request(
         OP_PRINT_JOB,
         2,
@@ -268,7 +284,7 @@ async def print_pdf(printer: str, pdf: bytes, *, title: str, copies: int = 1) ->
             (TAG_NAME, "job-name", [title.encode()[:255] or b"Spoolman"]),
             (TAG_MIME, "document-format", [b"application/pdf"]),
         ],
-        [(TAG_INTEGER, "copies", [_int(max(1, copies))])],
+        job_attrs,
     )
     resp = await _ipp(f"/printers/{printer}", body + pdf)
     if not resp.ok:
