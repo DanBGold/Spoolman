@@ -4,8 +4,11 @@
 	import { serverPrinter, SYSTEM_PRINT } from '$lib/stores/serverPrinter.svelte';
 	import * as m from '$lib/paraglide/messages';
 
+	// Re-read the Pi's printers whenever the picker appears (and when it's opened),
+	// so printers added on the server show up without reloading the app. The last
+	// known list stays on screen meanwhile.
 	$effect(() => {
-		void serverPrinter.load();
+		void serverPrinter.load(true);
 	});
 </script>
 
@@ -16,6 +19,7 @@
 			aria-label={m['printing.printTo']()}
 			value={serverPrinter.target}
 			onchange={(e) => (serverPrinter.target = e.currentTarget.value)}
+			onfocus={() => void serverPrinter.load(true)}
 		>
 			<optgroup label={m['printing.serverPrinters']()}>
 				{#each serverPrinter.options as p (p.name)}
