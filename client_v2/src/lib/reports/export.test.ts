@@ -128,7 +128,9 @@ describe('csv', () => {
 		const csv = buildCsv(d, r, fields, dataRows);
 		const lines = csv.replace('﻿', '').trim().split('\r\n');
 		expect(lines).toHaveLength(4);
-		expect(lines[0]).toBe('Room,ID,Name,Color swatch,Color hex,TD (mm),Registered,Remaining (g)');
+		expect(lines[0]).toBe(
+			'Room,Spool ID,Filament Name,Color swatch,Color hex,TD (mm),Spool Registered,Remaining (g)'
+		);
 		expect(lines[1]).toContain(',#098647,');
 		expect(lines[1].startsWith('A,1,Shamrock,')).toBe(true);
 		expect(csv).toContain('"Rainbow <&> ""Mix"""');

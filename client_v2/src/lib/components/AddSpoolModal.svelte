@@ -696,7 +696,7 @@
 							{#if err('count')}<span class="err">{err('count')}</span>{/if}
 						</label>
 						<label data-field="netWeight" onfocusout={() => touch('netWeight')}
-							>{m['filament.fields.weight']()}
+							>{m['spool.fields.weight']()}
 							<button
 								type="button"
 								class="help-toggle"
@@ -799,7 +799,7 @@
 
 					<div class="form money">
 						<label data-field="spoolWeight" onfocusout={() => touch('spoolWeight')}
-							>{m['filament.fields.spoolWeight']()}
+							>{m['spool.fields.spoolWeight']()}
 							<button
 								type="button"
 								class="help-toggle"
@@ -841,7 +841,7 @@
 							{#if err('spoolWeight')}<span class="err">{err('spoolWeight')}</span>{/if}
 						</label>
 						<label data-field="price" onfocusout={() => touch('price')}
-							>{m['filament.fields.price']()} <span class="u">{settings.currency}</span>
+							>{m['spool.fields.price']()} <span class="u">{settings.currency}</span>
 							<NumberInput bind:value={price} min={0} placeholder="—" spaced invalid={!!err('price')} />
 							{#if err('price')}<span class="err">{err('price')}</span>{/if}
 						</label>

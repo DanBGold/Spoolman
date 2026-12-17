@@ -53,6 +53,11 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 - Enable with `SPOOLMAN_PDF_RENDERER_URL=http://gotenberg:3000`, a `gotenberg/gotenberg:8`
   service, and the host's `/run/cups` mounted into the Spoolman container (see below).
 
+### Field names say what they belong to
+- Fields that vendors, filaments and spools share are labelled with their owner, e.g. **Vendor Name**,
+  **Filament Name**, **Spool ID**, **Filament Comment**, everywhere in the app and as default report
+  column headers. English only; the API and database are unchanged.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.
