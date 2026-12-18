@@ -45,6 +45,22 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 - Title capitalised to "Label Designer".
 - Warns before discarding unsaved changes, except when only **Skip Items** changed.
 
+### Location labels and scanning a spool into a location
+- Label type **Location** (beside Spool and Filament): design a label for a storage location with
+  the fields `{location}` and, when locations are built from extra fields, one per location field
+  (e.g. `{location.room}`, `{location.rack}`). The Print tab lists the locations in use and the
+  empty ones kept on the dashboard, and new ones can be typed in.
+- Its QR code is `WEB+SPOOLMAN:L-<location>`, or with the URL encoding
+  `<base_url>/?f=location:<location>`, which opens the Library filtered to that location (so does
+  scanning it with the top bar's scan button).
+- A spool's **Scan location** button scans a location label and moves the spool there. With
+  locations built from extra fields, the location is split on the separator and fills in the
+  location fields in order (a part that doesn't fit its field is refused).
+- It then asks whether to print a new label. Yes marks the spool **To print**: stored on the server
+  (`label_print_queue` setting), so it works across devices. The Print tab ticks marked spools,
+  shows a "To print" badge and a **To print (n)** quick-select, and drops a spool from the list
+  once its label is printed or saved, or when it is unticked.
+
 ### Print on the server's printer from any device
 - Labels and reports get a **Print on <printer>** button: the browser sends the same page it
   would print, the server renders it to PDF with a [Gotenberg](https://gotenberg.dev)

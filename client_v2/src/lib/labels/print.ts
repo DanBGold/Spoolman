@@ -326,7 +326,13 @@ export async function exportLabels({ design, bindings, layout, baseUrl }: PrintJ
 	// Subject ids are unique (the selection is a Set), so these names never collide.
 	const files: ExportedFile[] = [];
 	for (const b of bindings) {
-		const name = `spoolman-${kind}-label-${kind === 'filament' ? b.filament?.id : b.spool?.id}`;
+		const subject =
+			kind === 'location'
+				? (b.location?.name ?? '').replace(/[^\w.-]+/g, '_')
+				: kind === 'filament'
+					? b.filament?.id
+					: b.spool?.id;
+		const name = `spoolman-${kind}-label-${subject}`;
 		const dataUrl = renderLabelDataUrl(design, b, baseUrl, logoImages, dpi, layout.monochrome);
 		const rendered: RenderedLabel = {
 			name,

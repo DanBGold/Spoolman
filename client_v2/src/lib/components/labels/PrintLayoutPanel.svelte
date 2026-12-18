@@ -21,6 +21,9 @@
 	import type { Spool, Filament } from '$lib/types';
 	import * as m from '$lib/paraglide/messages';
 	import { initialSpoolSelection, saveSpoolSelection } from '$lib/labels/selection';
+	import { locationInfo, type LocationConfig } from '$lib/labels/location';
+	import { printQueue } from '$lib/stores/printQueue.svelte';
+	import { fields } from '$lib/stores/fields.svelte';
 
 	interface Props {
 		design: LabelDesign;
@@ -39,6 +42,27 @@
 	// Remembered across visits, so opening the page from another spool adds to it.
 	let selected = $state<Set<number>>(initialSpoolSelection(untrack(() => preselected)));
 	$effect(() => saveSpoolSelection(selected));
+
+	// Spools marked "needs a new label" (on any device) start out ticked.
+	$effect(() => {
+		printQueue
+			.refresh()
+			.then((ids) => {
+				if (ids.length) selected = new Set([...untrack(() => selected), ...ids]);
+			})
+			.catch((e) => console.error('Failed to load the spools marked for printing', e));
+	});
+	// A ticked spool that isn't on a loaded page (marked elsewhere, or deep-linked) is
+	// fetched, so it prints and previews like the rest.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, nothing renders from it
+	const requested = new Set<number>();
+	$effect(() => {
+		for (const id of selected) {
+			if (requested.has(id) || inventory.spoolById(id)) continue;
+			requested.add(id);
+			spoolSource.fetchSpool(id).catch((e) => console.error(`Failed to load spool ${id}`, e));
+		}
+	});
 	let search = $state('');
 	// Default to newest-first so items you just added sit at the top of the list,
 	// the common case when printing labels for a fresh batch.
@@ -113,6 +137,7 @@
 		limit: number,
 		signal: AbortSignal
 	) {
+		if (kind === 'location') return loadLocations(signal);
 		loading = true;
 		try {
 			const query = { sort: [{ field: 'id', dir }], limit, offset, signal };
@@ -254,9 +279,17 @@
 	function toggle(id: number) {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local; `selected` updates via reassignment below
 		const next = new Set(selected);
-		if (next.has(id)) next.delete(id);
-		else next.add(id);
+		if (next.has(id)) {
+			next.delete(id);
+			unmark([id]);
+		} else next.add(id);
 		selected = next;
+	}
+	/** Take spools off the "needs a new label" list: printed, or deliberately unticked. */
+	function unmark(ids: number[]) {
+		const marked = ids.filter((id) => printQueue.has(id));
+		if (marked.length)
+			printQueue.remove(marked).catch((e) => console.error('Failed to update the print list', e));
 	}
 	// Quick-selects add to the selection rather than replace it, so picks carry
 	// across pages.
@@ -271,6 +304,7 @@
 		pageNo = 1;
 	}
 	function clearAll() {
+		unmark([...selected]);
 		selected = new Set();
 	}
 
@@ -311,22 +345,85 @@
 		selectedF = new Set();
 	}
 
+	// --- Location selection (location labels) ------------------------------------
+	// The locations holding spools plus the empty ones kept on the dashboard, and any
+	// typed in here (e.g. a new shelf that has nothing on it yet).
+	let locations = $state<string[]>([]);
+	let selectedL = $state<Set<string>>(new Set());
+	let lSearch = $state('');
+	let newLocation = $state('');
+	$effect(() => {
+		fields.ensure('spool');
+	});
+	async function loadLocations(signal: AbortSignal) {
+		loading = true;
+		try {
+			const list = await spoolSource.locationChoices();
+			if (signal.aborted) return;
+			locations = [...new Set([...list, ...untrack(() => locations)])].sort((a, b) =>
+				a.localeCompare(b, undefined, { numeric: true })
+			);
+		} catch (e) {
+			console.error('Failed to load locations for printing', e);
+		} finally {
+			if (!signal.aborted) loading = false;
+		}
+	}
+	const visibleLocations = $derived(
+		lSearch.trim()
+			? locations.filter((l) => l.toLowerCase().includes(lSearch.trim().toLowerCase()))
+			: locations
+	);
+	function toggleL(name: string) {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local; `selectedL` updates via reassignment below
+		const next = new Set(selectedL);
+		if (next.has(name)) next.delete(name);
+		else next.add(name);
+		selectedL = next;
+	}
+	function selectAllL() {
+		selectedL = new Set([...selectedL, ...visibleLocations]);
+	}
+	function clearAllL() {
+		selectedL = new Set();
+	}
+	function addLocation() {
+		const name = newLocation.trim();
+		if (!name) return;
+		if (!locations.includes(name)) locations = [...locations, name];
+		selectedL = new Set([...selectedL, name]);
+		newLocation = '';
+	}
+	const locConfig = $derived<LocationConfig>({
+		fromExtraFields: settings.locationFromExtraFields,
+		separator: settings.locationSeparator,
+		spoolFields: fields.get('spool')
+	});
+
 	// The active binding set drives the preview and the print/save actions; it
 	// switches source with the label kind.
 	const bindings = $derived<LabelBinding[]>(
-		kind === 'filament'
-			? [...selectedF]
-					.map((id) => inventory.filamentById(id))
-					.filter((f): f is Filament => !!f)
-					.map((f) => ({ filament: f, vendor: inventory.vendorById(f.vendorId) }))
-			: [...selected]
-					.map((id) => inventory.spoolById(id))
-					.filter((s): s is Spool => !!s)
-					.map(bindingFor)
+		kind === 'location'
+			? [...selectedL].map((name) => ({ location: locationInfo(name, locConfig) }))
+			: kind === 'filament'
+				? [...selectedF]
+						.map((id) => inventory.filamentById(id))
+						.filter((f): f is Filament => !!f)
+						.map((f) => ({ filament: f, vendor: inventory.vendorById(f.vendorId) }))
+				: [...selected]
+						.map((id) => inventory.spoolById(id))
+						.filter((s): s is Spool => !!s)
+						.map(bindingFor)
 	);
 
 	// Preview caption: the id of the first selected subject, labelled by kind.
 	const previewId = $derived(kind === 'filament' ? bindings[0]?.filament?.id : bindings[0]?.spool?.id);
+
+	/** Labels were made for these spools: they no longer need one. */
+	function printed(done: LabelBinding[]) {
+		if (kind !== 'spool') return;
+		unmark(done.map((b) => b.spool?.id).filter((id): id is number => id !== undefined));
+	}
 
 	const grid = $derived(sheetGrid(layout, design.label));
 
@@ -339,7 +436,9 @@
 		if (bindings.length === 0) return;
 		printing = true;
 		try {
-			await printLabels({ design, bindings, layout, baseUrl: settings.baseUrl });
+			const job = bindings;
+			await printLabels({ design, bindings: job, layout, baseUrl: settings.baseUrl });
+			printed(job);
 		} catch (e) {
 			console.error('Print failed', e);
 		} finally {
@@ -359,13 +458,20 @@
 		if (bindings.length === 0) return;
 		printing = true;
 		try {
-			const html = await buildLabelPrintDocument({ design, bindings, layout, baseUrl: settings.baseUrl });
-			const count = bindings.length * Math.max(1, layout.copies);
+			const job = bindings;
+			const html = await buildLabelPrintDocument({
+				design,
+				bindings: job,
+				layout,
+				baseUrl: settings.baseUrl
+			});
+			const count = job.length * Math.max(1, layout.copies);
 			// On a sheet, page 1 carries the skipped (already used) positions and goes on
 			// the part-used sheet on top of the tray, so it must print first.
-			await serverPrinter.print(html, `Spoolman labels (${count})`, printer, {
+			const ok = await serverPrinter.print(html, `Spoolman labels (${count})`, printer, {
 				firstPageFirst: layout.mode === 'sheet'
 			});
+			if (ok) printed(job);
 		} catch (e) {
 			console.error('Server print failed', e);
 		} finally {
@@ -381,7 +487,9 @@
 		if (bindings.length === 0) return;
 		saving = true;
 		try {
-			await exportLabels({ design, bindings, layout, baseUrl: settings.baseUrl });
+			const job = bindings;
+			await exportLabels({ design, bindings: job, layout, baseUrl: settings.baseUrl });
+			printed(job);
 		} catch (e) {
 			console.error('Label export failed', e);
 		} finally {
@@ -422,7 +530,52 @@
 
 <div class="print-panel">
 	<div class="col spools">
-		{#if kind === 'filament'}
+		{#if kind === 'location'}
+			<div class="col-head">
+				<span>{m['spool.fields.location']()}</span>
+				<div class="mini-actions">
+					<button onclick={selectAllL} disabled={loading}>{m['labels.selectAllShort']()}</button>
+					<button onclick={clearAllL}>{m['labels.selectNoneShort']()}</button>
+				</div>
+			</div>
+			<div class="search-row">
+				<input class="search" placeholder={m['labels.searchLocations']()} bind:value={lSearch} />
+			</div>
+			<div class="spool-list" bind:this={listEl}>
+				{#if loading}
+					<div class="muted">{m.loading()}…</div>
+				{:else if visibleLocations.length === 0}
+					<div class="muted">{m['labels.noLocations']()}</div>
+				{:else}
+					{#each visibleLocations as l (l)}
+						<label class="spool-item">
+							<input type="checkbox" checked={selectedL.has(l)} onchange={() => toggleL(l)} />
+							<span class="lbl">{l}</span>
+						</label>
+					{/each}
+				{/if}
+			</div>
+			<form
+				class="search-row"
+				onsubmit={(e) => {
+					e.preventDefault();
+					addLocation();
+				}}
+			>
+				<input
+					class="search"
+					placeholder={settings.locationFromExtraFields
+						? m['labels.addLocationParts']({ example: ['A', '1', '2'].join(settings.locationSeparator) })
+						: m['labels.addLocation']()}
+					aria-label={m['labels.addLocation']()}
+					bind:value={newLocation}
+				/>
+				<Button variant="outline" type="submit" disabled={!newLocation.trim()}
+					>{m['labels.addLocationButton']()}</Button
+				>
+			</form>
+			<div class="count">{m['labels.locationsSelected']({ count: selectedL.size })}</div>
+		{:else if kind === 'filament'}
 			<div class="col-head">
 				<span>{m['filament.filament']()}</span>
 				<div class="mini-actions">
@@ -458,6 +611,13 @@
 					<button onclick={selectRecent} disabled={recentCount === 0} title={m['labels.selectRecentHint']()}
 						>{m['labels.selectRecentShort']({ count: recentCount })}</button
 					>
+					{#if printQueue.ids.length > 0}
+						<button
+							onclick={() => (selected = new Set([...selected, ...printQueue.ids]))}
+							title={m['labels.selectMarkedHint']()}
+							>{m['labels.selectMarkedShort']({ count: printQueue.ids.length })}</button
+						>
+					{/if}
 					<button onclick={clearAll}>{m['labels.selectNoneShort']()}</button>
 				</div>
 			</div>
@@ -475,6 +635,9 @@
 						<label class="spool-item" class:recent={isRecent(s)}>
 							<input type="checkbox" checked={selected.has(s.id)} onchange={() => toggle(s.id)} />
 							<span class="lbl">{spoolLabel(s)}</span>
+							{#if printQueue.has(s.id)}<span class="marked" title={m['labels.markedHint']()}
+									>{m['labels.marked']()}</span
+								>{/if}
 							{#if s.registeredLabel}<span class="reg">{s.registeredLabel}</span>{/if}
 						</label>
 					{/each}
@@ -482,7 +645,7 @@
 			</div>
 			<div class="count">{m['printing.spoolSelect.selectedTotal']({ count: selected.size })}</div>
 		{/if}
-		{#if !(kind === 'filament' ? resultFIds : resultIds) && total > pageSize}
+		{#if kind !== 'location' && !(kind === 'filament' ? resultFIds : resultIds) && total > pageSize}
 			<Pagination
 				page={pageNo}
 				{pageSize}
@@ -749,13 +912,19 @@
 				</div>
 			</div>
 			<div class="muted small">
-				{kind === 'filament'
-					? m['labels.showingFilament']({ id: previewId ?? '' })
-					: m['labels.showingSpool']({ id: previewId ?? '' })}
+				{kind === 'location'
+					? m['labels.showingLocation']({ name: bindings[0]?.location?.name ?? '' })
+					: kind === 'filament'
+						? m['labels.showingFilament']({ id: previewId ?? '' })
+						: m['labels.showingSpool']({ id: previewId ?? '' })}
 			</div>
 		{:else}
 			<div class="muted">
-				{kind === 'filament' ? m['labels.selectAtLeastOneFilament']() : m['labels.selectAtLeastOne']()}
+				{kind === 'location'
+					? m['labels.selectAtLeastOneLocation']()
+					: kind === 'filament'
+						? m['labels.selectAtLeastOneFilament']()
+						: m['labels.selectAtLeastOne']()}
 			</div>
 		{/if}
 		<div class="print-btn">
@@ -896,6 +1065,16 @@
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.spool-item .marked {
+		flex: none;
+		font-size: 10.5px;
+		font-weight: 600;
+		color: var(--accent-soft);
+		background: var(--accent-wash);
+		border-radius: 4px;
+		padding: 1px 6px;
 		white-space: nowrap;
 	}
 	.spool-item .reg {

@@ -4,6 +4,7 @@
 	import LengthInput from './LengthInput.svelte';
 	import { labelKind, type LabelDesign, type LabelElement } from '$lib/labels/types';
 	import { getPlaceholderGroups, type LabelBinding } from '$lib/labels/template';
+	import { locationInfo } from '$lib/labels/location';
 	import { fields } from '$lib/stores/fields.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { spoolSource } from '$lib/api/spoolSource';
@@ -36,8 +37,14 @@
 		void kind;
 		previewId = '';
 	});
+	let previewLocations = $state<string[]>([]);
 	$effect(() => {
-		if (kind === 'filament') {
+		if (kind === 'location') {
+			spoolSource
+				.locationChoices()
+				.then((l) => (previewLocations = l))
+				.catch((e) => console.error('Failed to load locations for preview', e));
+		} else if (kind === 'filament') {
 			if (inventory.filaments.length === 0) {
 				spoolSource.listFilaments().catch((e) => console.error('Failed to load filaments for preview', e));
 			}
@@ -66,6 +73,15 @@
 	}
 	const previewBinding = $derived.by<LabelBinding | undefined>(() => {
 		if (previewId === '') return undefined;
+		if (kind === 'location') {
+			return {
+				location: locationInfo(previewId, {
+					fromExtraFields: settings.locationFromExtraFields,
+					separator: settings.locationSeparator,
+					spoolFields: fields.get('spool')
+				})
+			};
+		}
 		if (kind === 'filament') {
 			const filament = inventory.filamentById(previewId);
 			if (!filament) return undefined;
@@ -217,7 +233,11 @@
 				onchange={(e) => (previewId = e.currentTarget.value)}
 			>
 				<option value="">{m['labels.sampleData']()}</option>
-				{#if kind === 'filament'}
+				{#if kind === 'location'}
+					{#each previewLocations as l (l)}
+						<option value={l}>{l}</option>
+					{/each}
+				{:else if kind === 'filament'}
 					{#each previewFilaments as f (f.id)}
 						<option value={f.id}>{filamentLabel(f)}</option>
 					{/each}

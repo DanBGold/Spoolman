@@ -74,6 +74,9 @@ register_setting("label_units", SettingType.STRING, json.dumps("metric"))
 register_setting("print_printer", SettingType.STRING, json.dumps(""))
 # What each printer is for: {CUPS queue name: "label" | "report"}; a printer left out takes both.
 register_setting("print_printer_roles", SettingType.OBJECT, json.dumps({}))
+# Spool ids marked "needs a new label" (e.g. after scanning it into a new location); the label
+# designer pre-selects them for printing and drops them once printed.
+register_setting("label_print_queue", SettingType.ARRAY, json.dumps([]))
 
 register_setting("extra_fields_vendor", SettingType.ARRAY, json.dumps([]))
 register_setting("extra_fields_filament", SettingType.ARRAY, json.dumps([]))

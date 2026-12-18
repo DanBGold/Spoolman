@@ -215,6 +215,10 @@
 						class:active={working.kind === 'filament'}
 						onclick={() => working && setDesignKind(working, 'filament')}>{m['labels.typeFilament']()}</button
 					>
+					<button
+						class:active={working.kind === 'location'}
+						onclick={() => working && setDesignKind(working, 'location')}>{m['labels.typeLocation']()}</button
+					>
 				</div>
 				<span class="type-hint">{m['labels.typeHint']()}</span>
 				<span class="type-label">{m['labels.units']()}</span>

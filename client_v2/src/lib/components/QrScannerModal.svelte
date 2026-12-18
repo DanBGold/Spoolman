@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { parseSpoolCode } from '$lib/utils/spoolCode';
+	import { parseLocationCode, locationLibraryPath } from '$lib/labels/location';
 	import {
 		type Camera,
 		rememberCamera,
@@ -16,8 +17,13 @@
 	interface Props {
 		open: boolean;
 		onclose?: () => void;
+		/** Handle scanned codes here instead of opening them: return true to close the
+		 * scanner, false to ignore the code and keep scanning. */
+		ondecode?: (text: string) => boolean;
+		title?: string;
+		hint?: string;
 	}
-	let { open, onclose }: Props = $props();
+	let { open, onclose, ondecode, title, hint }: Props = $props();
 
 	let video = $state<HTMLVideoElement | null>(null);
 	let error = $state<string | null>(null);
@@ -71,7 +77,19 @@
 
 	// A scanned code that decodes to a Spoolman spool or filament opens it in the
 	// Library. Non-Spoolman codes are ignored so the camera keeps scanning.
+	// A location label opens the Library filtered to that location.
 	function onDecode(result: QrScanner.ScanResult) {
+		if (ondecode) {
+			if (ondecode(result.data)) close();
+			return;
+		}
+		const location = parseLocationCode(result.data);
+		if (location !== null) {
+			close();
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- the path starts with resolve('/')
+			goto(`${resolve('/')}${locationLibraryPath(location)}`);
+			return;
+		}
 		const ref = parseSpoolCode(result.data);
 		if (ref === null) return;
 		close();
@@ -191,17 +209,17 @@
 			class="modal"
 			role="dialog"
 			aria-modal="true"
-			aria-label={m['scanner.title']()}
+			aria-label={title ?? m['scanner.title']()}
 			tabindex="-1"
 			onclick={(e) => e.stopPropagation()}
 			onkeydown={(e) => e.stopPropagation()}
 		>
 			<div class="modal-head">
-				<span class="title">{m['scanner.title']()}</span>
+				<span class="title">{title ?? m['scanner.title']()}</span>
 				<button class="x" onclick={close} aria-label={m['buttons.close']()}><X size={16} /></button>
 			</div>
 
-			<p class="hint">{m['scanner.description']()}</p>
+			<p class="hint">{hint ?? m['scanner.description']()}</p>
 
 			<div class="stage">
 				<video bind:this={video} playsinline></video>

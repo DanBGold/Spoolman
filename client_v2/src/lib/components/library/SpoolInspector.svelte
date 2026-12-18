@@ -10,6 +10,11 @@
 	import Combobox from '../Combobox.svelte';
 	import Scale from '@lucide/svelte/icons/scale';
 	import Printer from '@lucide/svelte/icons/printer';
+	import ScanQrCode from '@lucide/svelte/icons/scan-qr-code';
+	import QrScannerModal from '../QrScannerModal.svelte';
+	import { fields } from '$lib/stores/fields.svelte';
+	import { printQueue } from '$lib/stores/printQueue.svelte';
+	import { LocationPartError, locationPatch, parseLocationCode } from '$lib/labels/location';
 	import Archive from '@lucide/svelte/icons/archive';
 	import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -266,6 +271,60 @@
 	);
 	$effect(() => () => extraSaver.flush());
 
+	// --- scan a location label ------------------------------------------------
+	// Scanning a location label's QR moves the spool there (filling in the location
+	// fields when locations come from extra fields), then offers to mark the spool
+	// for a new label, since its old one shows the old location.
+	let locationScanOpen = $state(false);
+	let assigning = false;
+	$effect(() => {
+		if (settings.locationFromExtraFields) fields.ensure('spool');
+	});
+	function onLocationScan(text: string): boolean {
+		const name = parseLocationCode(text);
+		if (name === null) return false; // not a location label: keep scanning
+		if (!assigning) {
+			assigning = true;
+			void assignLocation(spool.id, name).finally(() => (assigning = false));
+		}
+		return true;
+	}
+	async function assignLocation(id: number, name: string) {
+		if (name === spool.location) {
+			toasts.info(m['spool.scanLocation.already']({ location: name }));
+			return;
+		}
+		let patch;
+		try {
+			patch = locationPatch(name, {
+				fromExtraFields: settings.locationFromExtraFields,
+				separator: settings.locationSeparator,
+				spoolFields: fields.get('spool')
+			});
+		} catch (e) {
+			if (!(e instanceof LocationPartError)) throw e;
+			toasts.error(m['spool.scanLocation.badPart']({ location: name, value: e.value, field: e.field }));
+			return;
+		}
+		extraSaver.flush();
+		try {
+			await trackSave(spoolSource.saveSpool(id, patch));
+		} catch (e) {
+			console.error('Failed to move the spool', e);
+			toasts.error(m['spool.scanLocation.failed']({ location: name }));
+			return;
+		}
+		toasts.success(m['spool.scanLocation.done']({ id: String(id), location: name }));
+		if (!confirm(m['spool.scanLocation.printLabel']({ id: String(id) }))) return;
+		try {
+			await printQueue.add(id);
+			toasts.success(m['spool.scanLocation.marked']({ id: String(id) }));
+		} catch (e) {
+			console.error('Failed to mark the spool for printing', e);
+			toasts.error(m['spool.scanLocation.markFailed']());
+		}
+	}
+
 	// --- delete -------------------------------------------------------------
 
 	// Nothing references a spool, so unlike a filament this can never be refused.
@@ -348,6 +407,12 @@
 			>
 			<Button
 				variant="outline"
+				onclick={() => (locationScanOpen = true)}
+				title={m['spool.scanLocation.button']()}
+				><ScanQrCode size={15} /> <span class="btn-label">{m['spool.scanLocation.button']()}</span></Button
+			>
+			<Button
+				variant="outline"
 				href={resolve(`/labels?spools=${spool.id}`)}
 				title={m['printing.qrcode.button']()}
 				><Printer size={15} /> <span class="btn-label">{m['printing.qrcode.button']()}</span></Button
@@ -381,6 +446,14 @@
 		confirmLabel={deleting ? m['inspector.delete.deleting']() : m['buttons.delete']()}
 		onconfirm={remove}
 		onclose={() => (confirmOpen = false)}
+	/>
+
+	<QrScannerModal
+		open={locationScanOpen}
+		title={m['spool.scanLocation.title']({ id: String(spool.id) })}
+		hint={m['spool.scanLocation.hint']()}
+		ondecode={onLocationScan}
+		onclose={() => (locationScanOpen = false)}
 	/>
 
 	<ChangeFilamentModal

@@ -1,6 +1,8 @@
 import type { Spool, Filament, Vendor } from '$lib/types';
 import type { FieldDef, EntityType } from '$lib/api/fields';
 import type { LabelKind } from './types';
+import type { LocationInfo } from './location';
+import { locationFields } from './location';
 import * as m from '$lib/paraglide/messages';
 
 // Resolves `{placeholder}` templates against a spool and its filament/vendor.
@@ -20,6 +22,8 @@ export interface LabelBinding {
 	spool?: Spool;
 	filament?: Filament;
 	vendor?: Vendor;
+	/** Location labels: the location, and its parts when built from extra fields. */
+	location?: LocationInfo;
 }
 
 /** Sentinel returned for an absent value; drives conditional-block omission. */
@@ -74,6 +78,11 @@ const RESOLVERS: Record<string, (b: LabelBinding) => string | number | null | un
 
 /** Resolve a single placeholder path to a display string, or MISSING. */
 function resolvePath(path: string, b: LabelBinding): string {
+	// location, location.<location field key>
+	if (path === 'location') return b.location?.name || MISSING;
+	if (path.startsWith('location.') && !path.startsWith('location.extra')) {
+		return b.location?.parts[path.slice('location.'.length)] || MISSING;
+	}
 	// entity.extra.<key>
 	const extraMatch = path.match(/^(spool|filament|vendor)\.extra\.(.+)$/);
 	if (extraMatch) {
@@ -136,7 +145,7 @@ export interface PlaceholderItem {
 	label?: string;
 }
 export interface PlaceholderGroup {
-	entity: EntityType;
+	entity: EntityType | 'location';
 	labelKey: () => string;
 	items: PlaceholderItem[];
 }
@@ -200,14 +209,30 @@ const FIXED_GROUPS: PlaceholderGroup[] = [
  * user-defined field's own name).
  *
  * `kind` drops the groups that don't apply: a filament label has no spool, so its
- * spool fields are omitted from the palette.
+ * spool fields are omitted from the palette. A location label only has the location
+ * and, when locations are built from extra fields, each location field's part.
  */
 export function getPlaceholderGroups(
 	extraFields: Record<EntityType, FieldDef[]>,
 	kind: LabelKind = 'spool'
 ): PlaceholderGroup[] {
+	if (kind === 'location') {
+		return [
+			{
+				entity: 'location',
+				labelKey: m['spool.fields.location'],
+				items: [
+					{ token: 'location', labelKey: m['spool.fields.location'] },
+					...locationFields(extraFields.spool ?? []).map((f) => ({
+						token: `location.${f.key}`,
+						label: f.name
+					}))
+				]
+			}
+		];
+	}
 	return FIXED_GROUPS.filter((group) => kind !== 'filament' || group.entity !== 'spool').map((group) => {
-		const extra = (extraFields[group.entity] ?? []).map((f) => ({
+		const extra = (extraFields[group.entity as EntityType] ?? []).map((f) => ({
 			token: `${group.entity}.extra.${f.key}`,
 			label: f.name
 		}));

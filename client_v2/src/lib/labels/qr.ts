@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import type { QrElement, LabelKind } from './types';
 import { resolveTemplate, type LabelBinding } from './template';
+import { locationQrId } from './location';
 
 // QR content + geometry. The QR encodes a link back to the label's subject — a
 // spool for spool labels, a filament for filament labels. The first two forms are
@@ -25,7 +26,8 @@ export function qrContent(
 	ctx: QrContext,
 	binding?: LabelBinding
 ): string {
-	const content = qrTemplate(el, ctx).replace('{id}', String(id));
+	const subject = ctx.kind === 'location' ? locationQrId(String(id), el.encoding) : String(id);
+	const content = qrTemplate(el, ctx).replace('{id}', subject);
 	// A custom target can also reference label fields, e.g. a spool label whose QR
 	// opens the filament page via {filament.id} (#1152).
 	return el.encoding === 'custom' && binding ? resolveTemplate(content, binding) : content;
@@ -40,14 +42,16 @@ export function qrTemplate(el: QrElement, ctx: QrContext): string {
 		return el.urlTemplate ?? '';
 	}
 	if (el.encoding === 'url') {
-		return `${webRoot(ctx)}/${showPath(ctx)}/show/{id}`;
+		return defaultUrlTemplate(ctx);
 	}
 	return `WEB+SPOOLMAN:${schemePrefix(ctx)}-{id}`;
 }
 
 /** The URL that the `url` encoding would produce, with a literal `{id}`. Used as
- * the starting point when the user switches an element to a custom template. */
+ * the starting point when the user switches an element to a custom template.
+ * A location opens the Library filtered to it. */
 export function defaultUrlTemplate(ctx: QrContext): string {
+	if (ctx.kind === 'location') return `${webRoot(ctx)}/?f=location%3A{id}`;
 	return `${webRoot(ctx)}/${showPath(ctx)}/show/{id}`;
 }
 
@@ -59,8 +63,9 @@ function webRoot(ctx: QrContext): string {
 function showPath(ctx: QrContext): 'spool' | 'filament' {
 	return ctx.kind === 'filament' ? 'filament' : 'spool';
 }
-/** Compact-scheme entity prefix: `S` for spools, `F` for filaments. */
-function schemePrefix(ctx: QrContext): 'S' | 'F' {
+/** Compact-scheme entity prefix: `S` for spools, `F` for filaments, `L` for locations. */
+function schemePrefix(ctx: QrContext): 'S' | 'F' | 'L' {
+	if (ctx.kind === 'location') return 'L';
 	return ctx.kind === 'filament' ? 'F' : 'S';
 }
 
