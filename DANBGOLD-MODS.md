@@ -46,10 +46,12 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 - Warns before discarding unsaved changes, except when only **Skip Items** changed.
 
 ### Location labels and scanning a spool into a location
-- Label type **Location** (beside Spool and Filament): design a label for a storage location with
-  the fields `{location}` and, when locations are built from extra fields, one per location field
-  (e.g. `{location.room}`, `{location.rack}`). The Print tab lists the locations in use and the
-  empty ones kept on the dashboard, and new ones can be typed in.
+- A **Utilities** menu after Settings, with **Location labels** (`/utilities/location-labels`):
+  design labels for storage locations, kept apart from the spool and filament designs on the Labels
+  page. Fields: `{location}` and, when locations are built from extra fields, one per location
+  field (e.g. `{location.room}`, `{location.rack}`). The Print tab has a form with one box per
+  location field (a dropdown for choice fields); it warns about a field skipped before a filled
+  one, or a value that doesn't fit its field, since such a label wouldn't scan back correctly.
 - Its QR code holds only the location text (e.g. `A:2:1`), whatever the QR encoding: it's for
   assigning spools, not a link.
 - A spool's **Scan location** button scans a location label and moves the spool there. With

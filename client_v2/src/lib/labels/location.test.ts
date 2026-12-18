@@ -2,8 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { FieldType, type FieldDef } from '$lib/api/fields';
 import {
 	LocationPartError,
+	locationFromParts,
 	locationInfo,
 	locationPatch,
+	locationProblem,
 	parseLocationCode,
 	type LocationConfig
 } from './location';
@@ -43,6 +45,24 @@ describe('locationInfo', () => {
 			name: 'Shelf 2',
 			parts: {}
 		});
+	});
+});
+
+describe('a location filled in field by field', () => {
+	it('joins the filled-in values in field order, like the server', () => {
+		expect(locationFromParts({ shelf: '1', room: 'A', rack: ' 2 ', rfid: 'x' }, config)).toEqual({
+			name: 'A:2:1',
+			parts: { room: 'A', rack: '2', shelf: '1' }
+		});
+	});
+	it('scans back into the same fields', () => {
+		const info = locationFromParts({ room: 'K2 Plus', rack: '3' }, config);
+		expect(locationInfo(info.name, config)).toEqual(info);
+		expect(locationProblem({ room: 'K2 Plus', rack: '3' }, config)).toBeNull();
+	});
+	it('flags a gap and a value that does not fit', () => {
+		expect(locationProblem({ room: 'A', shelf: '1' }, config)).toEqual({ gap: 'Rack' });
+		expect(locationProblem({ room: 'A', rack: 'x' }, config)).toEqual({ field: 'Rack', value: 'x' });
 	});
 });
 

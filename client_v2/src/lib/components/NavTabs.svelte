@@ -18,6 +18,12 @@
 		{ href: '/settings', label: m['settings.header'] }
 	] satisfies { href: Pathname; label: () => string }[];
 
+	// The Utilities menu (after Settings): a button that opens a list of tools, each
+	// on its own page under /utilities.
+	const utilities = [
+		{ href: '/utilities/location-labels', label: m['utilities.locationLabels.title'] }
+	] satisfies { href: Pathname; label: () => string }[];
+
 	// The deploy base path, without its trailing slash (resolve('/') === `${base}/`).
 	const basePath = resolve('/').replace(/\/$/, '');
 
@@ -113,6 +119,67 @@
 		}
 	}
 
+	let utilOpen = $state(false);
+	let utilWrap = $state<HTMLElement>();
+	let utilButton = $state<HTMLButtonElement>();
+	let utilMenuEl = $state<HTMLElement>();
+	let utilPos = $state({ top: 0, left: 0 });
+	function utilItems(): HTMLElement[] {
+		return utilMenuEl ? [...utilMenuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')] : [];
+	}
+	async function openUtil(focusFirst: boolean) {
+		if (utilWrap) {
+			const r = utilWrap.getBoundingClientRect();
+			const width = Math.min(220, window.innerWidth - 36);
+			utilPos = { top: r.bottom + 6, left: Math.max(12, Math.min(r.left, window.innerWidth - width - 12)) };
+		}
+		utilOpen = true;
+		if (!focusFirst) return;
+		await tick();
+		utilItems()[0]?.focus();
+	}
+	function closeUtil(refocus = false) {
+		utilOpen = false;
+		if (refocus) utilButton?.focus();
+	}
+	function onUtilKeydown(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown' && !utilOpen) {
+			e.preventDefault();
+			openUtil(true);
+		} else if (e.key === 'Escape' && utilOpen) {
+			e.preventDefault();
+			e.stopPropagation();
+			closeUtil();
+		}
+	}
+	function onUtilMenuKeydown(e: KeyboardEvent) {
+		const list = utilItems();
+		const i = list.indexOf(document.activeElement as HTMLElement);
+		let next: number | undefined;
+		if (e.key === 'ArrowDown') next = (i + 1) % list.length;
+		else if (e.key === 'ArrowUp') next = (i - 1 + list.length) % list.length;
+		else if (e.key === 'Home') next = 0;
+		else if (e.key === 'End') next = list.length - 1;
+		if (next !== undefined) {
+			e.preventDefault();
+			list[next].focus();
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			e.stopPropagation();
+			closeUtil(true);
+		} else if (e.key === 'Tab') {
+			closeUtil();
+		}
+	}
+	$effect(() => {
+		if (!utilOpen) return;
+		const onDown = (e: PointerEvent) => {
+			if (utilWrap && !utilWrap.contains(e.target as Node)) closeUtil();
+		};
+		window.addEventListener('pointerdown', onDown, true);
+		return () => window.removeEventListener('pointerdown', onDown, true);
+	});
+
 	// Capture phase, like Combobox, so a click that something else swallows still closes the menu.
 	$effect(() => {
 		if (!menuOpen) return;
@@ -180,6 +247,45 @@
 			<a href={resolve(tab.href)} class="tab" class:active={isActive(tab.href)}>{tab.label()}</a>
 		{/if}
 	{/each}
+	<span class="util" bind:this={utilWrap}>
+		<button
+			type="button"
+			class="tab"
+			class:active={isActive('/utilities')}
+			bind:this={utilButton}
+			aria-haspopup="menu"
+			aria-expanded={utilOpen}
+			onclick={(e) => (utilOpen ? closeUtil() : openUtil(e.detail === 0))}
+			onkeydown={onUtilKeydown}
+		>
+			{m['nav.utilities']()}
+			<ChevronDown size={13} />
+		</button>
+		{#if utilOpen}
+			<div
+				class="menu"
+				role="menu"
+				tabindex="-1"
+				aria-label={m['nav.utilities']()}
+				bind:this={utilMenuEl}
+				style:top="{utilPos.top}px"
+				style:left="{utilPos.left}px"
+				onkeydown={onUtilMenuKeydown}
+			>
+				{#each utilities as u (u.href)}
+					<a
+						class="mi"
+						class:sel={isActive(u.href)}
+						href={resolve(u.href)}
+						role="menuitem"
+						onclick={() => closeUtil()}
+					>
+						<span class="mi-label">{u.label()}</span>
+					</a>
+				{/each}
+			</div>
+		{/if}
+	</span>
 </nav>
 
 <style>
@@ -206,6 +312,12 @@
 	.tab:hover {
 		color: var(--text);
 		background: var(--accent-wash-soft);
+	}
+	button.tab {
+		gap: 4px;
+		border: 0;
+		background: none;
+		font-family: inherit;
 	}
 	.tab.active {
 		font-weight: 600;

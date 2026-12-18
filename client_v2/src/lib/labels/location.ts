@@ -50,6 +50,45 @@ export function locationInfo(name: string, config: LocationConfig): LocationInfo
 	return { name, parts };
 }
 
+/**
+ * The label binding for a location filled in field by field (Utilities → Location
+ * labels). The name is the filled-in values joined by the separator, in field order,
+ * the way the server builds a spool's location.
+ */
+export function locationFromParts(values: Record<string, string>, config: LocationConfig): LocationInfo {
+	const parts: Record<string, string> = {};
+	for (const f of locationFields(config.spoolFields)) {
+		const v = (values[f.key] ?? '').trim();
+		if (v) parts[f.key] = v;
+	}
+	return { name: Object.values(parts).join(config.separator), parts };
+}
+
+/**
+ * Why a location filled in field by field can't be scanned back into the same fields,
+ * or null when it can: a field left empty before a filled one (scanning splits the
+ * location by position), or a value that doesn't fit its field.
+ */
+export function locationProblem(
+	values: Record<string, string>,
+	config: LocationConfig
+): { gap: string } | { field: string; value: string } | null {
+	const fieldsInOrder = locationFields(config.spoolFields);
+	let empty: FieldDef | undefined;
+	for (const f of fieldsInOrder) {
+		const v = (values[f.key] ?? '').trim();
+		if (!v) empty ??= f;
+		else if (empty) return { gap: empty.name };
+	}
+	try {
+		locationPatch(locationFromParts(values, config).name, config);
+	} catch (e) {
+		if (e instanceof LocationPartError) return { field: e.field, value: e.value };
+		throw e;
+	}
+	return null;
+}
+
 /** A part that doesn't fit its field, e.g. a letter for an integer field. */
 export class LocationPartError extends Error {
 	constructor(

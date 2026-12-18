@@ -328,3 +328,33 @@ export function newDesign(id: string): LabelDesign {
 		]
 	};
 }
+
+/**
+ * A fresh location label (Utilities → Location labels): the QR on the left and the
+ * location in large type beside it. No logo in the QR, which holds only the location.
+ */
+export function newLocationDesign(id: string): LabelDesign {
+	return {
+		id,
+		name: 'Untitled location label',
+		kind: 'location',
+		label: { w: 50, h: 25 },
+		layout: structuredClone(DEFAULT_LAYOUT),
+		elements: [
+			{ id: `${id}-qr`, type: 'qr', x: 2, y: 2, size: 21, ec: 'M', encoding: 'scheme', logo: false },
+			{
+				id: `${id}-name`,
+				type: 'text',
+				x: 25,
+				y: 8,
+				w: 23,
+				fontSize: 5,
+				bold: true,
+				align: 'left',
+				color: '#000000',
+				wrap: true,
+				template: DEFAULT_LOCATION_TEXT
+			}
+		]
+	};
+}

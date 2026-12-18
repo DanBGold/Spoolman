@@ -21,7 +21,13 @@
 	import type { Spool, Filament } from '$lib/types';
 	import * as m from '$lib/paraglide/messages';
 	import { initialSpoolSelection, saveSpoolSelection } from '$lib/labels/selection';
-	import { locationInfo, type LocationConfig } from '$lib/labels/location';
+	import { FieldType } from '$lib/api/fields';
+	import {
+		locationFields,
+		locationFromParts,
+		locationProblem,
+		type LocationConfig
+	} from '$lib/labels/location';
 	import { printQueue } from '$lib/stores/printQueue.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
 
@@ -137,7 +143,7 @@
 		limit: number,
 		signal: AbortSignal
 	) {
-		if (kind === 'location') return loadLocations(signal);
+		if (kind === 'location') return; // filled in by hand, nothing to load
 		loading = true;
 		try {
 			const query = { sort: [{ field: 'id', dir }], limit, offset, signal };
@@ -345,66 +351,36 @@
 		selectedF = new Set();
 	}
 
-	// --- Location selection (location labels) ------------------------------------
-	// The locations holding spools plus the empty ones kept on the dashboard, and any
-	// typed in here (e.g. a new shelf that has nothing on it yet).
-	let locations = $state<string[]>([]);
-	let selectedL = $state<Set<string>>(new Set());
-	let lSearch = $state('');
-	let newLocation = $state('');
+	// --- Location (location labels) ---------------------------------------------
+	// Filled in field by field (Room, Rack, …), one location at a time; Copies prints
+	// more of it. Without location fields the location is typed in whole.
+	let locValues = $state<Record<string, string>>({});
 	$effect(() => {
 		fields.ensure('spool');
 	});
-	async function loadLocations(signal: AbortSignal) {
-		loading = true;
-		try {
-			const list = await spoolSource.locationChoices();
-			if (signal.aborted) return;
-			locations = [...new Set([...list, ...untrack(() => locations)])].sort((a, b) =>
-				a.localeCompare(b, undefined, { numeric: true })
-			);
-		} catch (e) {
-			console.error('Failed to load locations for printing', e);
-		} finally {
-			if (!signal.aborted) loading = false;
-		}
-	}
-	const visibleLocations = $derived(
-		lSearch.trim()
-			? locations.filter((l) => l.toLowerCase().includes(lSearch.trim().toLowerCase()))
-			: locations
-	);
-	function toggleL(name: string) {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- transient local; `selectedL` updates via reassignment below
-		const next = new Set(selectedL);
-		if (next.has(name)) next.delete(name);
-		else next.add(name);
-		selectedL = next;
-	}
-	function selectAllL() {
-		selectedL = new Set([...selectedL, ...visibleLocations]);
-	}
-	function clearAllL() {
-		selectedL = new Set();
-	}
-	function addLocation() {
-		const name = newLocation.trim();
-		if (!name) return;
-		if (!locations.includes(name)) locations = [...locations, name];
-		selectedL = new Set([...selectedL, name]);
-		newLocation = '';
-	}
 	const locConfig = $derived<LocationConfig>({
 		fromExtraFields: settings.locationFromExtraFields,
 		separator: settings.locationSeparator,
 		spoolFields: fields.get('spool')
 	});
+	const locFields = $derived(settings.locationFromExtraFields ? locationFields(locConfig.spoolFields) : []);
+	const locInfo = $derived(
+		locFields.length > 0
+			? locationFromParts(locValues, locConfig)
+			: { name: (locValues.location ?? '').trim(), parts: {} }
+	);
+	const locIssue = $derived(locFields.length > 0 ? locationProblem(locValues, locConfig) : null);
+	function setLoc(key: string, value: string) {
+		locValues = { ...locValues, [key]: value };
+	}
 
 	// The active binding set drives the preview and the print/save actions; it
 	// switches source with the label kind.
 	const bindings = $derived<LabelBinding[]>(
 		kind === 'location'
-			? [...selectedL].map((name) => ({ location: locationInfo(name, locConfig) }))
+			? locInfo.name
+				? [{ location: locInfo }]
+				: []
 			: kind === 'filament'
 				? [...selectedF]
 						.map((id) => inventory.filamentById(id))
@@ -534,47 +510,62 @@
 			<div class="col-head">
 				<span>{m['spool.fields.location']()}</span>
 				<div class="mini-actions">
-					<button onclick={selectAllL} disabled={loading}>{m['labels.selectAllShort']()}</button>
-					<button onclick={clearAllL}>{m['labels.selectNoneShort']()}</button>
+					<button onclick={() => (locValues = {})}>{m['utilities.locationLabels.clear']()}</button>
 				</div>
 			</div>
-			<div class="search-row">
-				<input class="search" placeholder={m['labels.searchLocations']()} bind:value={lSearch} />
-			</div>
-			<div class="spool-list" bind:this={listEl}>
-				{#if loading}
-					<div class="muted">{m.loading()}…</div>
-				{:else if visibleLocations.length === 0}
-					<div class="muted">{m['labels.noLocations']()}</div>
-				{:else}
-					{#each visibleLocations as l (l)}
-						<label class="spool-item">
-							<input type="checkbox" checked={selectedL.has(l)} onchange={() => toggleL(l)} />
-							<span class="lbl">{l}</span>
+			<div class="loc-form">
+				{#if locFields.length > 0}
+					{#each locFields as f (f.key)}
+						<label class="fld">
+							{f.name}
+							{#if f.field_type === FieldType.choice && !f.multi_choice}
+								<select value={locValues[f.key] ?? ''} onchange={(e) => setLoc(f.key, e.currentTarget.value)}>
+									<option value=""></option>
+									{#each f.choices ?? [] as c (c)}
+										<option value={c}>{c}</option>
+									{/each}
+								</select>
+							{:else if f.field_type === FieldType.boolean}
+								<input
+									type="checkbox"
+									checked={locValues[f.key] === f.name}
+									onchange={(e) => setLoc(f.key, e.currentTarget.checked ? f.name : '')}
+								/>
+							{:else}
+								<input
+									class="search"
+									inputmode={f.field_type === FieldType.integer || f.field_type === FieldType.float
+										? 'decimal'
+										: undefined}
+									value={locValues[f.key] ?? ''}
+									oninput={(e) => setLoc(f.key, e.currentTarget.value)}
+								/>
+							{/if}
 						</label>
 					{/each}
+				{:else}
+					<label class="fld">
+						{m['spool.fields.location']()}
+						<input
+							class="search"
+							value={locValues.location ?? ''}
+							oninput={(e) => setLoc('location', e.currentTarget.value)}
+						/>
+					</label>
 				{/if}
 			</div>
-			<form
-				class="search-row"
-				onsubmit={(e) => {
-					e.preventDefault();
-					addLocation();
-				}}
-			>
-				<input
-					class="search"
-					placeholder={settings.locationFromExtraFields
-						? m['labels.addLocationParts']({ example: ['A', '1', '2'].join(settings.locationSeparator) })
-						: m['labels.addLocation']()}
-					aria-label={m['labels.addLocation']()}
-					bind:value={newLocation}
-				/>
-				<Button variant="outline" type="submit" disabled={!newLocation.trim()}
-					>{m['labels.addLocationButton']()}</Button
-				>
-			</form>
-			<div class="count">{m['labels.locationsSelected']({ count: selectedL.size })}</div>
+			{#if locIssue && 'gap' in locIssue}
+				<div class="loc-warn">{m['utilities.locationLabels.gap']({ field: locIssue.gap })}</div>
+			{:else if locIssue}
+				<div class="loc-warn">
+					{m['utilities.locationLabels.badValue']({ value: locIssue.value, field: locIssue.field })}
+				</div>
+			{/if}
+			<div class="count">
+				{locInfo.name
+					? m['utilities.locationLabels.willPrint']({ name: locInfo.name })
+					: m['utilities.locationLabels.fillIn']()}
+			</div>
 		{:else if kind === 'filament'}
 			<div class="col-head">
 				<span>{m['filament.filament']()}</span>
@@ -1093,6 +1084,21 @@
 	.grid-info {
 		font-size: 11.5px;
 		color: var(--text-dim);
+	}
+	.loc-form {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		padding: 12px;
+	}
+	.loc-form input[type='checkbox'] {
+		align-self: flex-start;
+	}
+	.loc-warn {
+		font-size: 11.5px;
+		color: var(--danger, #c0392b);
 	}
 	.fld {
 		display: flex;
