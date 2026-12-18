@@ -118,36 +118,24 @@ export function locationPatch(
 }
 
 // --- QR codes --------------------------------------------------------------
-//   scheme → WEB+SPOOLMAN:L-<location, percent-encoded>
-//   url    → <base_url>/?f=location:<location>  (the Library, filtered to that location)
+// A location label's QR holds only the location text, e.g. `A:2:1`. Codes that
+// point somewhere else (Spoolman spool/filament codes, web links) aren't locations.
+// The WEB+SPOOLMAN:L- form printed by the first version is still read.
 
 const SCHEME_RE = /^web\+spoolman:l-(?<name>.+)$/i;
 
-/** The `{id}` value a location QR template gets, encoded for the given form. */
-export function locationQrId(name: string, encoding: 'scheme' | 'url' | 'custom'): string {
-	if (encoding === 'scheme') return encodeURIComponent(name);
-	// The Library's filter param encodes prop and value itself, inside the query string.
-	if (encoding === 'url') return encodeURIComponent(encodeURIComponent(name));
-	return name;
-}
-
-/** The Library link for a location (what a `url` location QR opens). */
-export function locationLibraryPath(name: string): string {
-	return `?f=location%3A${locationQrId(name, 'url')}`;
-}
-
-/** The location a scanned code names, or null if it isn't a Spoolman location code. */
+/** The location a scanned code names, or null if it isn't a location label. */
 export function parseLocationCode(raw: string): string | null {
 	const text = raw.trim();
-	try {
-		const scheme = SCHEME_RE.exec(text);
-		if (scheme?.groups) return decodeURIComponent(scheme.groups.name) || null;
-		if (!/^https?:\/\//i.test(text)) return null;
-		const url = new URL(text);
-		const filter = url.searchParams.getAll('f').find((f) => f.startsWith('location:'));
-		if (!filter) return null;
-		return decodeURIComponent(filter.slice('location:'.length)) || null;
-	} catch {
-		return null; // malformed percent-encoding or URL
+	if (!text) return null;
+	const scheme = SCHEME_RE.exec(text);
+	if (scheme?.groups) {
+		try {
+			return decodeURIComponent(scheme.groups.name) || null;
+		} catch {
+			return null; // malformed percent-encoding
+		}
 	}
+	if (/^web\+spoolman:/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return null;
+	return text;
 }

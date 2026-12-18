@@ -4,7 +4,6 @@ import {
 	LocationPartError,
 	locationInfo,
 	locationPatch,
-	locationLibraryPath,
 	parseLocationCode,
 	type LocationConfig
 } from './location';
@@ -78,26 +77,22 @@ describe('location QR codes', () => {
 	});
 	const ctx = { baseUrl: 'https://host', kind: 'location' as const };
 
-	it('encode the location and scan back to it', () => {
+	it('hold only the location text, whatever the encoding', () => {
 		for (const name of ['A:2:1', 'K2 Plus', 'Room 5 & co']) {
-			const scheme = qrContent(qr('scheme'), name, ctx);
-			const url = qrContent(qr('url'), name, ctx);
-			expect(scheme.startsWith('WEB+SPOOLMAN:L-')).toBe(true);
-			expect(url.startsWith('https://host/?f=location%3A')).toBe(true);
-			expect(parseLocationCode(scheme)).toBe(name);
-			expect(parseLocationCode(url)).toBe(name);
+			for (const encoding of ['scheme', 'url', 'custom'] as const) {
+				const text = qrContent(qr(encoding), name, ctx);
+				expect(text).toBe(name);
+				expect(parseLocationCode(text)).toBe(name);
+			}
 		}
 	});
-	it('open the Library filtered the way its own filter links are written', () => {
-		const p = new URLSearchParams(locationLibraryPath('A:2:1'));
-		const [prop, value] = p.get('f')!.split(':');
-		expect(decodeURIComponent(prop)).toBe('location');
-		expect(decodeURIComponent(value)).toBe('A:2:1');
+	it("still read the first version's WEB+SPOOLMAN:L- codes", () => {
+		expect(parseLocationCode('WEB+SPOOLMAN:L-K2%20Plus')).toBe('K2 Plus');
 	});
-	it('ignore spool codes and other text', () => {
+	it('ignore spool codes and links', () => {
 		expect(parseLocationCode('WEB+SPOOLMAN:S-12')).toBeNull();
 		expect(parseLocationCode('https://host/spool/show/12')).toBeNull();
-		expect(parseLocationCode('hello')).toBeNull();
+		expect(parseLocationCode('   ')).toBeNull();
 	});
 });
 

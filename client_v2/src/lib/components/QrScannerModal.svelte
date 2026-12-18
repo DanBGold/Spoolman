@@ -3,7 +3,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { parseSpoolCode } from '$lib/utils/spoolCode';
-	import { parseLocationCode, locationLibraryPath } from '$lib/labels/location';
 	import {
 		type Camera,
 		rememberCamera,
@@ -77,17 +76,9 @@
 
 	// A scanned code that decodes to a Spoolman spool or filament opens it in the
 	// Library. Non-Spoolman codes are ignored so the camera keeps scanning.
-	// A location label opens the Library filtered to that location.
 	function onDecode(result: QrScanner.ScanResult) {
 		if (ondecode) {
 			if (ondecode(result.data)) close();
-			return;
-		}
-		const location = parseLocationCode(result.data);
-		if (location !== null) {
-			close();
-			// eslint-disable-next-line svelte/no-navigation-without-resolve -- the path starts with resolve('/')
-			goto(`${resolve('/')}${locationLibraryPath(location)}`);
 			return;
 		}
 		const ref = parseSpoolCode(result.data);

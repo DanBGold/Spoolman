@@ -1,7 +1,6 @@
 import QRCode from 'qrcode';
 import type { QrElement, LabelKind } from './types';
 import { resolveTemplate, type LabelBinding } from './template';
-import { locationQrId } from './location';
 
 // QR content + geometry. The QR encodes a link back to the label's subject — a
 // spool for spool labels, a filament for filament labels. The first two forms are
@@ -12,6 +11,8 @@ import { locationQrId } from './location';
 //            label fields like {filament.id} substituted)
 // A custom target is meant for a third-party app or host and won't scan back
 // into Spoolman.
+// A location label's QR holds only the location text (e.g. `A:2:1`), whatever
+// the encoding: it's scanned from a spool to assign the spool there.
 
 export interface QrContext {
 	baseUrl: string;
@@ -26,8 +27,8 @@ export function qrContent(
 	ctx: QrContext,
 	binding?: LabelBinding
 ): string {
-	const subject = ctx.kind === 'location' ? locationQrId(String(id), el.encoding) : String(id);
-	const content = qrTemplate(el, ctx).replace('{id}', subject);
+	if (ctx.kind === 'location') return String(id);
+	const content = qrTemplate(el, ctx).replace('{id}', String(id));
 	// A custom target can also reference label fields, e.g. a spool label whose QR
 	// opens the filament page via {filament.id} (#1152).
 	return el.encoding === 'custom' && binding ? resolveTemplate(content, binding) : content;
@@ -38,6 +39,7 @@ export function qrContent(
  * subject id goes — used for the encoding preview in the element inspector.
  */
 export function qrTemplate(el: QrElement, ctx: QrContext): string {
+	if (ctx.kind === 'location') return '{id}';
 	if (el.encoding === 'custom') {
 		return el.urlTemplate ?? '';
 	}
@@ -48,10 +50,8 @@ export function qrTemplate(el: QrElement, ctx: QrContext): string {
 }
 
 /** The URL that the `url` encoding would produce, with a literal `{id}`. Used as
- * the starting point when the user switches an element to a custom template.
- * A location opens the Library filtered to it. */
+ * the starting point when the user switches an element to a custom template. */
 export function defaultUrlTemplate(ctx: QrContext): string {
-	if (ctx.kind === 'location') return `${webRoot(ctx)}/?f=location%3A{id}`;
 	return `${webRoot(ctx)}/${showPath(ctx)}/show/{id}`;
 }
 
@@ -63,9 +63,8 @@ function webRoot(ctx: QrContext): string {
 function showPath(ctx: QrContext): 'spool' | 'filament' {
 	return ctx.kind === 'filament' ? 'filament' : 'spool';
 }
-/** Compact-scheme entity prefix: `S` for spools, `F` for filaments, `L` for locations. */
-function schemePrefix(ctx: QrContext): 'S' | 'F' | 'L' {
-	if (ctx.kind === 'location') return 'L';
+/** Compact-scheme entity prefix: `S` for spools, `F` for filaments. */
+function schemePrefix(ctx: QrContext): 'S' | 'F' {
 	return ctx.kind === 'filament' ? 'F' : 'S';
 }
 

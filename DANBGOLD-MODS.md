@@ -50,9 +50,8 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   the fields `{location}` and, when locations are built from extra fields, one per location field
   (e.g. `{location.room}`, `{location.rack}`). The Print tab lists the locations in use and the
   empty ones kept on the dashboard, and new ones can be typed in.
-- Its QR code is `WEB+SPOOLMAN:L-<location>`, or with the URL encoding
-  `<base_url>/?f=location:<location>`, which opens the Library filtered to that location (so does
-  scanning it with the top bar's scan button).
+- Its QR code holds only the location text (e.g. `A:2:1`), whatever the QR encoding: it's for
+  assigning spools, not a link.
 - A spool's **Scan location** button scans a location label and moves the spool there. With
   locations built from extra fields, the location is split on the separator and fills in the
   location fields in order (a part that doesn't fit its field is refused).

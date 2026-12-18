@@ -88,36 +88,40 @@
 				/></label
 			>
 			<LogoPicker label={m['labels.logo']()} value={logoValue} onchange={setLogo} vendorOption />
-			<label
-				>{m['printing.qrcode.useHTTPUrl.label']()}
-				<select value={el.encoding} onchange={(e) => setEncoding(e.currentTarget.value)}>
-					<option value="scheme">{m['printing.qrcode.useHTTPUrl.options.default']()}</option>
-					<option value="url">{m['printing.qrcode.useHTTPUrl.options.url']()}</option>
-					<option value="custom">{m['printing.qrcode.useHTTPUrl.options.custom']()}</option>
-				</select>
-			</label>
-			{#if el.encoding === 'custom'}
-				<label
-					>{m['printing.qrcode.customUrl.label']()}
-					<input
-						type="text"
-						value={el.urlTemplate ?? ''}
-						onchange={(e) => update({ urlTemplate: e.currentTarget.value })}
-					/>
-				</label>
-				<p class="hint">
-					{m['printing.qrcode.customUrl.hint']()} <code>{'{id}'}</code>
-				</p>
-				<p class="hint">
-					{m['printing.qrcode.customUrl.fieldsHint']()} <code>{'{filament.id}'}</code>
-				</p>
-				<p class="hint">{m['printing.qrcode.customUrl.caveat']()}</p>
+			{#if kind === 'location'}
+				<p class="hint">{m['labels.locationQrHint']()}</p>
 			{:else}
-				<p class="hint">{m['printing.qrcode.useHTTPUrl.tooltip']()}</p>
-				<p class="hint">
-					{m['printing.qrcode.useHTTPUrl.preview']()}
-					<code>{qrTemplate(el, { baseUrl, kind })}</code>
-				</p>
+				<label
+					>{m['printing.qrcode.useHTTPUrl.label']()}
+					<select value={el.encoding} onchange={(e) => setEncoding(e.currentTarget.value)}>
+						<option value="scheme">{m['printing.qrcode.useHTTPUrl.options.default']()}</option>
+						<option value="url">{m['printing.qrcode.useHTTPUrl.options.url']()}</option>
+						<option value="custom">{m['printing.qrcode.useHTTPUrl.options.custom']()}</option>
+					</select>
+				</label>
+				{#if el.encoding === 'custom'}
+					<label
+						>{m['printing.qrcode.customUrl.label']()}
+						<input
+							type="text"
+							value={el.urlTemplate ?? ''}
+							onchange={(e) => update({ urlTemplate: e.currentTarget.value })}
+						/>
+					</label>
+					<p class="hint">
+						{m['printing.qrcode.customUrl.hint']()} <code>{'{id}'}</code>
+					</p>
+					<p class="hint">
+						{m['printing.qrcode.customUrl.fieldsHint']()} <code>{'{filament.id}'}</code>
+					</p>
+					<p class="hint">{m['printing.qrcode.customUrl.caveat']()}</p>
+				{:else}
+					<p class="hint">{m['printing.qrcode.useHTTPUrl.tooltip']()}</p>
+					<p class="hint">
+						{m['printing.qrcode.useHTTPUrl.preview']()}
+						<code>{qrTemplate(el, { baseUrl, kind })}</code>
+					</p>
+				{/if}
 			{/if}
 		{:else if el.type === 'text'}
 			<div class="row2">
