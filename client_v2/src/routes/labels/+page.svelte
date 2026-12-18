@@ -93,14 +93,21 @@
 
 	const dirty = $derived(working !== null && JSON.stringify(working) !== savedSnapshot);
 
+	/** A design's JSON without Skip Items, which describes the sheet in the printer right now. */
+	function withoutSkip(json: string): string {
+		return JSON.stringify(JSON.parse(json), (key, value) => (key === 'skip' ? undefined : value));
+	}
+	// Whether to warn before discarding: a changed Skip Items can be saved, but isn't worth a warning.
+	const warnUnsaved = $derived(dirty && withoutSkip(JSON.stringify(working)) !== withoutSkip(savedSnapshot));
+
 	/** Ask before throwing away unsaved edits; true when it's fine to proceed. */
 	function okToDiscard(): boolean {
-		return !dirty || confirm(m['labels.unsavedConfirm']());
+		return !warnUnsaved || confirm(m['labels.unsavedConfirm']());
 	}
 
 	// Leaving the page (another tab, a link, closing or reloading the browser tab).
 	beforeNavigate((nav) => {
-		if (!dirty) return;
+		if (!warnUnsaved) return;
 		if (nav.type === 'leave') {
 			nav.cancel(); // shows the browser's own "leave site?" dialog
 			return;
@@ -152,7 +159,7 @@
 
 <svelte:window
 	onbeforeunload={(e) => {
-		if (dirty) e.preventDefault();
+		if (warnUnsaved) e.preventDefault();
 	}}
 />
 

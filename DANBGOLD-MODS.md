@@ -43,6 +43,7 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 - Spool search for printing now returns **every match** (it stopped at 20); the `/search`
   endpoint's maximum `limit` is raised from 100 to 1000.
 - Title capitalised to "Label Designer".
+- Warns before discarding unsaved changes, except when only **Skip Items** changed.
 
 ### Print on the server's printer from any device
 - Labels and reports get a **Print on <printer>** button: the browser sends the same page it
