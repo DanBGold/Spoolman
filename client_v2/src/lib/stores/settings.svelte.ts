@@ -6,7 +6,19 @@ import { parseDecimal } from '$lib/utils/numeric';
 // client-only preference (low-stock threshold, persisted to localStorage — the
 // backend has no such setting).
 
+/** What a server printer is for; a printer with no role takes labels and reports alike. */
+export type PrinterRole = 'label' | 'report';
+
 const LOW_THRESHOLD_KEY = 'spoolman-v2-low-threshold';
+
+/** Keep only valid roles, so a hand-edited or newer setting can't break printing. */
+function parsePrinterRoles(v: unknown): Record<string, PrinterRole> {
+	const out: Record<string, PrinterRole> = {};
+	if (v && typeof v === 'object' && !Array.isArray(v)) {
+		for (const [k, r] of Object.entries(v)) if (r === 'label' || r === 'report') out[k] = r;
+	}
+	return out;
+}
 
 class Settings {
 	currency = $state('EUR');
@@ -19,6 +31,8 @@ class Settings {
 	labelUnits = $state<'metric' | 'imperial'>('metric');
 	/** Server-side printing: CUPS queue on the Spoolman host ('' = the host's default). */
 	printPrinter = $state('');
+	/** Server printers marked as label or report printers, by CUPS queue name. */
+	printerRoles = $state<Record<string, PrinterRole>>({});
 	lowThreshold = $state(150);
 	loaded = $state(false);
 
@@ -37,6 +51,7 @@ class Settings {
 			this.locationSeparator = parseSetting(s.location_separator, ' - ');
 			this.labelUnits = parseSetting<string>(s.label_units, 'metric') === 'imperial' ? 'imperial' : 'metric';
 			this.printPrinter = parseSetting(s.print_printer, '');
+			this.printerRoles = parsePrinterRoles(parseSetting<unknown>(s.print_printer_roles, {}));
 		} catch (e) {
 			console.error('Failed to load settings', e);
 		} finally {
@@ -67,6 +82,14 @@ class Settings {
 	async setPrintPrinter(v: string) {
 		this.printPrinter = v;
 		await setSetting('print_printer', v);
+	}
+	/** Mark a printer as a label or report printer; null clears it (labels and reports). */
+	async setPrinterRole(printer: string, role: PrinterRole | null) {
+		const next = { ...this.printerRoles };
+		if (role) next[printer] = role;
+		else delete next[printer];
+		this.printerRoles = next;
+		await setSetting('print_printer_roles', next);
 	}
 	async setLabelUnits(v: 'metric' | 'imperial') {
 		this.labelUnits = v;

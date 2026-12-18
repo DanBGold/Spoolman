@@ -50,6 +50,9 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   would print, the server renders it to PDF with a [Gotenberg](https://gotenberg.dev)
   (headless Chromium) service and prints it through the host's CUPS. Works from phones too.
 - Settings → General → **Printer** picks the CUPS queue (default: the host's default printer).
+- Settings → General → **Printer types** marks each printer as a **label** or **report** printer
+  (or both). The print picker shows the type, and Spoolman asks before printing labels on a report
+  printer or a report on a label printer. Stored in the `print_printer_roles` setting.
 - API: `GET /api/v1/print` (status and printers), `POST /api/v1/print` (`html`, `title`, `copies`).
 - Enable with `SPOOLMAN_PDF_RENDERER_URL=http://gotenberg:3000`, a `gotenberg/gotenberg:8`
   service, and the host's `/run/cups` mounted into the Spoolman container (see below).

@@ -2,6 +2,7 @@
 // the pages that print (labels, reports) and the settings page.
 import { getPrintStatus, printErrorMessage, printOnServer, type PrintStatus } from '$lib/api/printing';
 import { toasts } from '$lib/stores/toasts.svelte';
+import { settings, type PrinterRole } from '$lib/stores/settings.svelte';
 import * as m from '$lib/paraglide/messages';
 
 /** Where Print sends a job: this device's own print dialog, or a printer on the server. */
@@ -60,6 +61,28 @@ class ServerPrinter {
 	/** Short name for buttons ("HP Color LaserJet Pro MFP M479fdw"). */
 	get label() {
 		return this.printer?.description || this.printer?.name || '';
+	}
+
+	/** The role set for a printer in Settings, if any. */
+	roleOf(printer: string): PrinterRole | null {
+		return settings.printerRoles[printer] ?? null;
+	}
+
+	/**
+	 * Before printing `kind` on `printer`: true to go ahead. Asks first when the printer is
+	 * set up for the other kind (labels on a report printer, or a report on a label printer).
+	 */
+	confirmKind(printer: string, kind: PrinterRole): boolean {
+		if (printer === SYSTEM_PRINT) return true;
+		const role = this.roleOf(printer);
+		if (!role || role === kind) return true;
+		const p = this.status?.printers.find((x) => x.name === printer);
+		const name = p?.description || printer;
+		return confirm(
+			kind === 'label'
+				? m['printing.wrongPrinter.labels']({ printer: name })
+				: m['printing.wrongPrinter.report']({ printer: name })
+		);
 	}
 
 	load(force = false): Promise<void> {

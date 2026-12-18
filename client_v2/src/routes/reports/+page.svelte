@@ -176,6 +176,7 @@
 	// server (works from any device) or this device's own print dialog.
 	function print() {
 		if (!working || !result) return;
+		if (!serverPrinter.confirmKind(serverPrinter.target, 'report')) return;
 		const html = renderReportHtml(working, result, { generatedAt: new Date() });
 		if (serverPrinter.target === SYSTEM_PRINT) void printHtml(html);
 		else void serverPrinter.print(html, working.name, serverPrinter.target);

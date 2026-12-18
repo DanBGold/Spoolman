@@ -351,6 +351,7 @@
 	// (same pages, rendered and printed there, so it works from any device) or this
 	// device's own print dialog.
 	function printSelected() {
+		if (!serverPrinter.confirmKind(serverPrinter.target, 'label')) return;
 		if (serverPrinter.target === SYSTEM_PRINT) void doPrint();
 		else void doServerPrint(serverPrinter.target);
 	}

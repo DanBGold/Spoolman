@@ -23,7 +23,12 @@
 		>
 			<optgroup label={m['printing.serverPrinters']()}>
 				{#each serverPrinter.options as p (p.name)}
-					<option value={p.name}>{p.description || p.name}</option>
+					{@const role = serverPrinter.roleOf(p.name)}
+					<option value={p.name}
+						>{p.description || p.name}{role
+							? ` · ${role === 'label' ? m['printing.roleTag.label']() : m['printing.roleTag.report']()}`
+							: ''}</option
+					>
 				{/each}
 			</optgroup>
 			<optgroup label={m['printing.thisDevice']()}>

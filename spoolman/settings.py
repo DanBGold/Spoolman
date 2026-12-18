@@ -72,6 +72,8 @@ register_setting("report_designs", SettingType.ARRAY, json.dumps([]))
 register_setting("label_units", SettingType.STRING, json.dumps("metric"))
 # Printer (CUPS queue name on the host) for server-side printing; "" = the host's default.
 register_setting("print_printer", SettingType.STRING, json.dumps(""))
+# What each printer is for: {CUPS queue name: "label" | "report"}; a printer left out takes both.
+register_setting("print_printer_roles", SettingType.OBJECT, json.dumps({}))
 
 register_setting("extra_fields_vendor", SettingType.ARRAY, json.dumps([]))
 register_setting("extra_fields_filament", SettingType.ARRAY, json.dumps([]))

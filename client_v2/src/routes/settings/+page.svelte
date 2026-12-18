@@ -5,7 +5,7 @@
 	import ExtraFieldsManager from '$components/settings/ExtraFieldsManager.svelte';
 	import ScannerSettings from '$components/settings/ScannerSettings.svelte';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
-	import { settings } from '$lib/stores/settings.svelte';
+	import { settings, type PrinterRole } from '$lib/stores/settings.svelte';
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { serverPrinter } from '$lib/stores/serverPrinter.svelte';
 	import { theme, type ThemePref } from '$lib/stores/theme.svelte';
@@ -62,6 +62,14 @@
 	async function savePrinter(name: string) {
 		await trackSave(settings.setPrintPrinter(name));
 		void serverPrinter.load(true);
+	}
+	const ROLE_OPTIONS: { value: '' | PrinterRole; label: () => string }[] = [
+		{ value: '', label: m['settings.general.printerRoles.both'] },
+		{ value: 'label', label: m['settings.general.printerRoles.label'] },
+		{ value: 'report', label: m['settings.general.printerRoles.report'] }
+	];
+	function saveRole(printer: string, v: string) {
+		void trackSave(settings.setPrinterRole(printer, v === 'label' || v === 'report' ? v : null));
 	}
 	const hostDefault = $derived(serverPrinter.status?.printers.find((p) => p.is_default));
 
@@ -211,6 +219,29 @@
 					>
 				{/if}
 			</SettingRow>
+			{#if serverPrinter.status?.available && serverPrinter.status.printers.length > 0}
+				<SettingRow
+					title={m['settings.general.printerRoles.title']()}
+					desc={m['settings.general.printerRoles.tooltip']()}
+				>
+					<div class="roles">
+						{#each serverPrinter.status.printers as p (p.name)}
+							<label class="role"
+								><span>{p.description || p.name}</span>
+								<select
+									class="lang"
+									value={settings.printerRoles[p.name] ?? ''}
+									onchange={(e) => saveRole(p.name, e.currentTarget.value)}
+								>
+									{#each ROLE_OPTIONS as o (o.value)}
+										<option value={o.value}>{o.label()}</option>
+									{/each}
+								</select></label
+							>
+						{/each}
+					</div>
+				</SettingRow>
+			{/if}
 			<SettingRow
 				title={m['settings.general.baseUrl.label']()}
 				desc={m['settings.general.baseUrl.tooltip']()}
@@ -329,6 +360,19 @@
 		width: 70px;
 		text-align: center;
 		text-transform: uppercase;
+	}
+	.roles {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		align-items: flex-end;
+	}
+	.role {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 12.5px;
+		text-align: right;
 	}
 	.muted-note {
 		font-size: 12px;
