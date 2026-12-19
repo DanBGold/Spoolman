@@ -95,6 +95,14 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   **Filament Name**, **Spool ID**, **Filament Comment**, everywhere in the app and as default report
   column headers. English only; the API and database are unchanged.
 
+### Choice fields: rename and remove choices
+- In Settings → Extra Fields, every choice of a choice-type field has a pencil (or double-click it) to
+  rename it and an × to remove it, saved ones included (upstream only lets you add choices).
+- Saving carries the change over: a renamed choice is renamed on every spool, filament or vendor
+  that has it, and a removed one is taken off them, after a confirmation naming the choices removed.
+  The default value follows too. The API takes `renamed_choices` (old name → new name) on
+  `POST /field/{entity}/{key}`; existing choices left out of `choices` are removed.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.

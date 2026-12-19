@@ -59,6 +59,17 @@ class ExtraFieldParameters(BaseModel):
     )
 
 
+class ExtraFieldUpdate(ExtraFieldParameters):
+    renamed_choices: dict[str, str] | None = Field(
+        None,
+        description=(
+            "Choice fields only: existing choices that were renamed, old name to new name. Values "
+            "already stored are changed to the new name. Existing choices that are neither kept nor "
+            "renamed are removed, and taken off every item that has them."
+        ),
+    )
+
+
 class ExtraField(ExtraFieldParameters):
     key: str = Field(description="Unique key", pattern="^[a-z0-9_]+$", min_length=1, max_length=64)
     entity_type: EntityType = Field(description="Entity type this field is for")
@@ -295,15 +306,9 @@ async def add_or_update_extra_field(db: AsyncSession, entity_type: EntityType, e
     if existing_field is not None:
         if existing_field.field_type != extra_field.field_type:
             raise ValueError("Field type cannot be changed.")
-        if extra_field.field_type == ExtraFieldType.choice:
-            if existing_field.multi_choice != extra_field.multi_choice:
-                raise ValueError("Multi choice cannot be changed.")
-            if (
-                existing_field.choices is not None
-                and extra_field.choices is not None
-                and not all(choice in extra_field.choices for choice in existing_field.choices)
-            ):
-                raise ValueError("Cannot remove existing choices.")
+        # Choices may be renamed or removed; update_extra_field moves the stored values along.
+        if extra_field.field_type == ExtraFieldType.choice and existing_field.multi_choice != extra_field.multi_choice:
+            raise ValueError("Multi choice cannot be changed.")
 
     extra_fields = [field for field in extra_fields if field.key != extra_field.key]
     if len(extra_fields) >= MAX_EXTRA_FIELDS_PER_ENTITY:

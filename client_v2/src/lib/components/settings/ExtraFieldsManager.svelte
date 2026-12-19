@@ -15,6 +15,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import GripVertical from '@lucide/svelte/icons/grip-vertical';
+	import Pencil from '@lucide/svelte/icons/pencil';
 
 	const ENTITIES: { key: EntityType; label: () => string }[] = [
 		{ key: 'spool', label: m['library.section.spool'] },
@@ -81,6 +82,11 @@
 	let defaultJson = $state<string | undefined>(undefined);
 	let choices = $state<string[]>([]);
 	let originalChoices = $state<string[]>([]);
+	/** Saved choices renamed in this edit: original name -> current name. */
+	let renames = $state<Record<string, string>>({});
+	/** The choice being renamed in place, and the text in its box. */
+	let editingChoice = $state<string | null>(null);
+	let editText = $state('');
 	let multiChoice = $state(false);
 	/** Spool fields only: part of the location built from extra fields. */
 	let locationFlag = $state(false);
@@ -114,6 +120,8 @@
 		defaultJson = undefined;
 		choices = [];
 		originalChoices = [];
+		renames = {};
+		editingChoice = null;
 		multiChoice = false;
 		locationFlag = false;
 		choiceInput = '';
@@ -132,6 +140,8 @@
 		defaultJson = f.default_value ?? undefined;
 		choices = [...(f.choices ?? [])];
 		originalChoices = [...(f.choices ?? [])];
+		renames = {};
+		editingChoice = null;
 		multiChoice = f.multi_choice ?? false;
 		locationFlag = f.location ?? false;
 		choiceInput = '';
@@ -157,13 +167,84 @@
 		if (v && !choices.includes(v)) choices = [...choices, v];
 		choiceInput = '';
 	}
-	function removeChoice(c: string) {
-		if (!isNew && originalChoices.includes(c)) return; // append-only
-		choices = choices.filter((x) => x !== c);
+	/** The saved choice a chip started as (following renames), or null for a new one. */
+	function originOf(c: string): string | null {
+		const renamed = Object.keys(renames).find((o) => renames[o] === c);
+		if (renamed !== undefined) return renamed;
+		return originalChoices.includes(c) && !(c in renames) ? c : null;
 	}
 
-	// Choices may not be removed once saved, but their order is free to change —
-	// it is the order they are offered in wherever the field is used.
+	/** Carry a renamed (to = string) or removed (to = null) choice over to the default value. */
+	function remapDefault(from: string, to: string | null) {
+		if (defaultJson === undefined) return;
+		try {
+			const v = JSON.parse(defaultJson);
+			if (Array.isArray(v)) {
+				const next = [...new Set(v.map((x) => (x === from ? to : x)).filter((x) => x !== null))];
+				defaultJson = next.length ? JSON.stringify(next) : undefined;
+			} else if (v === from) {
+				defaultJson = to === null ? undefined : JSON.stringify(to);
+			}
+		} catch {
+			// Not JSON: leave it for the server to judge.
+		}
+	}
+
+	function removeChoice(c: string) {
+		const origin = originOf(c);
+		if (origin !== null && origin !== c) {
+			const next = { ...renames };
+			delete next[origin];
+			renames = next;
+		}
+		choices = choices.filter((x) => x !== c);
+		remapDefault(c, null);
+		if (editingChoice === c) editingChoice = null;
+	}
+
+	function startRename(c: string) {
+		editingChoice = c;
+		editText = c;
+		error = '';
+		errorField = null;
+		tick().then(() => {
+			const el = editorEl?.querySelector<HTMLInputElement>('.chip-edit');
+			el?.focus();
+			el?.select();
+		});
+	}
+
+	/** Finish renaming the chip being edited; returns false (and stays open) if the name is taken. */
+	function commitRename(): boolean {
+		const c = editingChoice;
+		if (c === null) return true;
+		const v = editText.trim();
+		if (!v || v === c) {
+			editingChoice = null;
+			return true;
+		}
+		if (choices.includes(v)) {
+			fail('choices', m['settings.extraFields.errors.choiceExists']({ choice: v }));
+			return false;
+		}
+		const origin = originOf(c);
+		if (origin !== null) {
+			const next = { ...renames };
+			if (v === origin) delete next[origin];
+			else next[origin] = v;
+			renames = next;
+		}
+		choices = choices.map((x) => (x === c ? v : x));
+		remapDefault(c, v);
+		editingChoice = null;
+		error = '';
+		errorField = null;
+		return true;
+	}
+
+	// Choices can be renamed and removed (on saving, the change is carried over to every
+	// item that has them), and their order is free to change — it is the order they are
+	// offered in wherever the field is used.
 	let draggedChoice = $state<string | null>(null);
 
 	function moveChoice(choice: string, before: string) {
@@ -220,12 +301,20 @@
 			fail('choices', m['settings.extraFields.errors.choiceNeeded']());
 			return;
 		}
+		if (!commitRename()) return;
+		const renamed = !isNew && isChoice ? renames : {};
 		if (!isNew && isChoice) {
-			const missing = originalChoices.filter((c) => !choices.includes(c));
-			if (missing.length) {
-				fail('choices', m['settings.extraFields.errors.choicesRemoved']({ choices: missing.join(', ') }));
+			const removed = originalChoices.filter((o) => !(o in renames) && !choices.includes(o));
+			if (
+				removed.length &&
+				!confirm(
+					m['settings.extraFields.removeChoicesConfirm']({
+						choices: removed.join(', '),
+						entity: entityLabel.toLowerCase()
+					})
+				)
+			)
 				return;
-			}
 		}
 
 		const params: FieldParams = {
@@ -236,7 +325,8 @@
 			default_value: defaultJson ?? null,
 			choices: isChoice ? choices : null,
 			multi_choice: isChoice ? multiChoice : null,
-			location: entity === 'spool' && locationFlag
+			location: entity === 'spool' && locationFlag,
+			...(Object.keys(renamed).length ? { renamed_choices: renamed } : {})
 		};
 
 		saving = true;
@@ -401,6 +491,10 @@
 							<span
 								class="chip"
 								class:dragging={draggedChoice === c}
+								class:renaming={editingChoice === c}
+								title={originOf(c) !== null && originOf(c) !== c
+									? m['settings.extraFields.renamedFrom']({ choice: originOf(c) ?? '' })
+									: undefined}
 								role="group"
 								aria-label={c}
 								ondragover={(e) => onChoiceDragOver(e, c)}
@@ -416,12 +510,38 @@
 								>
 									<GripVertical size={11} />
 								</button>
-								{c}
-								{#if isNew || !originalChoices.includes(c)}
-									<button class="chip-x" onclick={() => removeChoice(c)} aria-label={m['common.remove']()}
-										><X size={12} /></button
+								{#if editingChoice === c}
+									<input
+										class="chip-edit"
+										bind:value={editText}
+										aria-label={m['settings.extraFields.renameChoice']()}
+										onkeydown={(e) => {
+											if (e.key === 'Enter') {
+												e.preventDefault();
+												commitRename();
+											} else if (e.key === 'Escape') {
+												e.preventDefault();
+												e.stopPropagation();
+												editingChoice = null;
+											}
+										}}
+										onblur={() => commitRename()}
+									/>
+								{:else}
+									<span class="chip-text" role="presentation" ondblclick={() => startRename(c)}>{c}</span>
+									<button
+										class="chip-x"
+										onclick={() => startRename(c)}
+										title={m['settings.extraFields.renameChoice']()}
+										aria-label={m['settings.extraFields.renameChoice']()}><Pencil size={11} /></button
 									>
 								{/if}
+								<button
+									class="chip-x"
+									onclick={() => removeChoice(c)}
+									title={m['common.remove']()}
+									aria-label={m['common.remove']()}><X size={12} /></button
+								>
 							</span>
 						{/each}
 						<input
@@ -668,6 +788,20 @@
 		cursor: pointer;
 		font-size: 10px;
 		padding: 0;
+	}
+	.chip.renaming {
+		border-color: var(--accent);
+	}
+	.chip-text {
+		cursor: text;
+	}
+	.chip-edit {
+		width: 12ch;
+		background: var(--input-bg);
+		border: none;
+		color: var(--text);
+		font-size: 12px;
+		padding: 0 2px;
 	}
 	.chip-in {
 		flex: 1;

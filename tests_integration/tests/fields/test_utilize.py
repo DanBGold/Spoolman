@@ -151,3 +151,78 @@ def test_update_existing_vendor_with_new_extra_field():
 
     result = httpx.delete(f"{URL}/api/v1/vendor/{vendor_id}")
     assert_httpx_success(result)
+
+
+def test_rename_and_remove_choices_updates_vendors():
+    """Renaming a choice changes it on every vendor; removing one takes it off them."""
+    result = httpx.post(
+        f"{URL}/api/v1/field/vendor/mychoices",
+        json={"name": "Choices", "field_type": "choice", "choices": ["a", "b", "c"], "multi_choice": False},
+    )
+    assert_httpx_success(result)
+    result = httpx.post(
+        f"{URL}/api/v1/field/vendor/mymulti",
+        json={"name": "Multi", "field_type": "choice", "choices": ["x", "y", "z"], "multi_choice": True},
+    )
+    assert_httpx_success(result)
+
+    ids = []
+    for single, multi in (("a", ["x", "y"]), ("b", ["y", "z"]), ("c", ["z"])):
+        result = httpx.post(
+            f"{URL}/api/v1/vendor",
+            json={
+                "name": f"Choice vendor {single}",
+                "extra": {"mychoices": json.dumps(single), "mymulti": json.dumps(multi)},
+            },
+        )
+        assert_httpx_success(result)
+        ids.append(result.json()["id"])
+
+    # Rename a -> A, remove b; rename x -> X, remove z.
+    result = httpx.post(
+        f"{URL}/api/v1/field/vendor/mychoices",
+        json={
+            "name": "Choices",
+            "field_type": "choice",
+            "choices": ["A", "c"],
+            "multi_choice": False,
+            "renamed_choices": {"a": "A"},
+        },
+    )
+    assert_httpx_success(result)
+    assert "renamed_choices" not in next(f for f in result.json() if f["key"] == "mychoices")
+    result = httpx.post(
+        f"{URL}/api/v1/field/vendor/mymulti",
+        json={
+            "name": "Multi",
+            "field_type": "choice",
+            "choices": ["X", "y"],
+            "multi_choice": True,
+            "renamed_choices": {"x": "X"},
+        },
+    )
+    assert_httpx_success(result)
+
+    extras = [httpx.get(f"{URL}/api/v1/vendor/{i}").json()["extra"] for i in ids]
+    assert extras[0] == {"mychoices": '"A"', "mymulti": '["X", "y"]'}
+    assert extras[1] == {"mymulti": '["y"]'}
+    assert extras[2] == {"mychoices": '"c"'}
+
+    # A rename must point at one of the new choices.
+    result = httpx.post(
+        f"{URL}/api/v1/field/vendor/mychoices",
+        json={
+            "name": "Choices",
+            "field_type": "choice",
+            "choices": ["A", "c"],
+            "multi_choice": False,
+            "renamed_choices": {"c": "missing"},
+        },
+    )
+    assert_httpx_code(result, 400)
+
+    # Clean up
+    for i in ids:
+        assert_httpx_success(httpx.delete(f"{URL}/api/v1/vendor/{i}"))
+    assert_httpx_success(httpx.delete(f"{URL}/api/v1/field/vendor/mychoices"))
+    assert_httpx_success(httpx.delete(f"{URL}/api/v1/field/vendor/mymulti"))

@@ -11,13 +11,13 @@ from spoolman.api.v1.models import Message
 from spoolman.database.database import get_db_session
 from spoolman.database.extra_field_query import find_extra_field_values
 from spoolman.exceptions import ItemNotFoundError
+from spoolman.extra_field_registry import ExtraFieldUpdate
 from spoolman.extra_fields import (
     EntityType,
     ExtraField,
-    ExtraFieldParameters,
-    add_or_update_extra_field,
     delete_extra_field,
     get_extra_fields,
+    update_extra_field,
 )
 
 router = APIRouter(
@@ -81,15 +81,15 @@ async def update(
     db: Annotated[AsyncSession, Depends(get_db_session)],
     entity_type: Annotated[EntityType, Path(description="Entity type this field is for")],
     key: Annotated[str, Path(min_length=1, max_length=64, pattern="^[a-z0-9_]+$")],
-    body: ExtraFieldParameters,
+    body: ExtraFieldUpdate,
 ) -> list[ExtraField] | JSONResponse:
-    dict_body = body.model_dump()
+    dict_body = body.model_dump(exclude={"renamed_choices"})
     dict_body["key"] = key
     dict_body["entity_type"] = entity_type
     body_with_key = ExtraField.model_validate(dict_body)
 
     try:
-        await add_or_update_extra_field(db, entity_type, body_with_key)
+        await update_extra_field(db, entity_type, body_with_key, body.renamed_choices)
     except ValueError as e:
         return JSONResponse(status_code=400, content=Message(message=str(e)).dict())
 

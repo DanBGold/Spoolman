@@ -29,6 +29,8 @@ export interface FieldParams {
 	multi_choice?: boolean | null;
 	/** Spool fields only: part of the location when locations come from extra fields. */
 	location?: boolean;
+	/** Saving an existing choice field: saved choices renamed, old name -> new name. */
+	renamed_choices?: Record<string, string>;
 }
 
 export interface FieldDef extends FieldParams {
