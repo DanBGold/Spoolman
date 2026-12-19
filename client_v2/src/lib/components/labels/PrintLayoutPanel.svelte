@@ -588,6 +588,7 @@
 									inputmode={f.field_type === FieldType.integer || f.field_type === FieldType.float
 										? 'decimal'
 										: undefined}
+									maxlength={f.field_type === FieldType.character ? 1 : undefined}
 									value={locValues[f.key] ?? ''}
 									oninput={(e) => setLoc(f.key, e.currentTarget.value)}
 								/>

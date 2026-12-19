@@ -113,7 +113,7 @@ function extraField(def: FieldDef): DashboardField {
 
 /** Spool extra fields that hold one plain string, and so can be grouped and dragged into. */
 function isGroupable(def: FieldDef): boolean {
-	if (def.field_type === FieldType.text) return true;
+	if (def.field_type === FieldType.text || def.field_type === FieldType.character) return true;
 	return def.field_type === FieldType.choice && !def.multi_choice;
 }
 

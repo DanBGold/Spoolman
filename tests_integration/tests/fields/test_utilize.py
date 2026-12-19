@@ -226,3 +226,56 @@ def test_rename_and_remove_choices_updates_vendors():
         assert_httpx_success(httpx.delete(f"{URL}/api/v1/vendor/{i}"))
     assert_httpx_success(httpx.delete(f"{URL}/api/v1/field/vendor/mychoices"))
     assert_httpx_success(httpx.delete(f"{URL}/api/v1/field/vendor/mymulti"))
+
+
+def test_convert_integer_field_to_character():
+    """An integer field whose values are all single digits can become a character field."""
+    result = httpx.post(
+        f"{URL}/api/v1/field/vendor/myshelf",
+        json={"name": "Shelf", "field_type": "integer", "default_value": "2"},
+    )
+    assert_httpx_success(result)
+    ids = []
+    for value in (1, 7, 12):
+        result = httpx.post(
+            f"{URL}/api/v1/vendor",
+            json={"name": f"Shelf vendor {value}", "extra": {"myshelf": json.dumps(value)}},
+        )
+        assert_httpx_success(result)
+        ids.append(result.json()["id"])
+
+    as_character = {"name": "Shelf", "field_type": "character", "default_value": "2"}
+    # 12 has two digits: refused, and nothing changes.
+    result = httpx.post(f"{URL}/api/v1/field/vendor/myshelf", json=as_character)
+    assert_httpx_code(result, 400)
+    assert "12" in result.json()["message"]
+    assert httpx.get(f"{URL}/api/v1/vendor/{ids[0]}").json()["extra"] == {"myshelf": "1"}
+    assert (
+        next(f for f in httpx.get(f"{URL}/api/v1/field/vendor").json() if f["key"] == "myshelf")["field_type"]
+        == "integer"
+    )
+
+    assert_httpx_success(httpx.patch(f"{URL}/api/v1/vendor/{ids[2]}", json={"extra": {"myshelf": "2"}}))
+    result = httpx.post(f"{URL}/api/v1/field/vendor/myshelf", json=as_character)
+    assert_httpx_success(result)
+    field = next(f for f in result.json() if f["key"] == "myshelf")
+    assert field["field_type"] == "character"
+    assert field["default_value"] == '"2"'
+    extras = [httpx.get(f"{URL}/api/v1/vendor/{i}").json()["extra"] for i in ids]
+    assert extras == [{"myshelf": '"1"'}, {"myshelf": '"7"'}, {"myshelf": '"2"'}]
+
+    # Character values are exactly one character.
+    assert_httpx_code(httpx.patch(f"{URL}/api/v1/vendor/{ids[0]}", json={"extra": {"myshelf": '"AB"'}}), 400)
+    assert_httpx_success(httpx.patch(f"{URL}/api/v1/vendor/{ids[0]}", json={"extra": {"myshelf": '"B"'}}))
+    # Filtering matches the character exactly.
+    result = httpx.get(f"{URL}/api/v1/vendor", params={"extra.myshelf": "7"})
+    assert_httpx_success(result)
+    assert [v["id"] for v in result.json()] == [ids[1]]
+
+    # There is no way back to integer.
+    result = httpx.post(f"{URL}/api/v1/field/vendor/myshelf", json={"name": "Shelf", "field_type": "integer"})
+    assert_httpx_code(result, 400)
+
+    for i in ids:
+        assert_httpx_success(httpx.delete(f"{URL}/api/v1/vendor/{i}"))
+    assert_httpx_success(httpx.delete(f"{URL}/api/v1/field/vendor/myshelf"))

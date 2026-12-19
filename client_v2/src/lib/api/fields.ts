@@ -8,6 +8,7 @@ export type EntityType = 'spool' | 'filament' | 'vendor';
 
 export enum FieldType {
 	text = 'text',
+	character = 'character',
 	integer = 'integer',
 	integer_range = 'integer_range',
 	float = 'float',
@@ -63,6 +64,7 @@ export const RANGE_FIELD_TYPES = new Set<FieldType>([FieldType.integer_range, Fi
 
 export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
 	[FieldType.text]: 'Text',
+	[FieldType.character]: 'Character',
 	[FieldType.integer]: 'Integer',
 	[FieldType.integer_range]: 'Integer range',
 	[FieldType.float]: 'Float',

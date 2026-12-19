@@ -122,6 +122,9 @@ function encodePart(field: FieldDef, value: string): string {
 			if (bounds.length !== 2 || bounds.some((n) => !Number.isFinite(n))) fail();
 			return JSON.stringify(bounds);
 		}
+		case FieldType.character:
+			if ([...value].length !== 1) fail();
+			return JSON.stringify(value);
 		case FieldType.boolean:
 			// A ticked checkbox contributes its own name to the location.
 			if (value !== field.name) fail();

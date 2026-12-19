@@ -103,6 +103,15 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   The default value follows too. The API takes `renamed_choices` (old name → new name) on
   `POST /field/{entity}/{key}`; existing choices left out of `choices` are removed.
 
+### Character extra fields
+- A new extra field type, **Character**, holds exactly one character (e.g. a shelf or slot that is
+  a digit or a letter). It edits as a one-character box, filters by exact value, can be grouped
+  on in the dashboard, and works as a location part (a scanned location QR code fills it too).
+- An existing **Integer** field can be changed to Character in Settings → Extra Fields when every
+  stored value is a single digit (0-9): each value and the default become the same digit as a
+  character, after a confirmation. Otherwise the change is refused, naming the values that don't
+  fit. There is no way back to Integer. On the Pi, Rack, Shelf and Container were converted.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.

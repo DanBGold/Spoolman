@@ -79,6 +79,15 @@ describe('locationPatch', () => {
 		expect(() => locationPatch('A:x', config)).toThrow(LocationPartError);
 		expect(() => locationPatch('Z:1', config)).toThrow(LocationPartError);
 	});
+	it('stores character parts as one-character strings', () => {
+		const asCharacter = (f: FieldDef) =>
+			f.field_type === FieldType.integer ? { ...f, field_type: FieldType.character } : f;
+		const charConfig = { ...config, spoolFields: spoolFields.map(asCharacter) };
+		expect(locationPatch('A:2:1', charConfig)).toEqual({
+			extra: { room: '"A"', rack: '"2"', shelf: '"1"', container: null }
+		});
+		expect(() => locationPatch('A:12', charConfig)).toThrow(LocationPartError);
+	});
 	it('sets the location itself when locations are typed in', () => {
 		expect(locationPatch('A:2:1', { ...config, fromExtraFields: false })).toEqual({ location: 'A:2:1' });
 	});

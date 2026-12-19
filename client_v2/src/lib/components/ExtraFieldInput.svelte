@@ -111,6 +111,15 @@
 	{/if}
 {:else if field.field_type === FieldType.text}
 	<EditableField value={parsed ?? ''} placeholder="" ariaLabel={field.name} linkify oninput={onText} />
+{:else if field.field_type === FieldType.character}
+	<input
+		class="edit mono char"
+		type="text"
+		maxlength="1"
+		value={parsed ?? ''}
+		aria-label={field.name}
+		oninput={(e) => onText(e.currentTarget.value.slice(-1))}
+	/>
 {:else if field.field_type === FieldType.integer}
 	<span class="numrow">
 		<input
@@ -210,6 +219,10 @@
 	}
 	.edit:focus {
 		border-bottom-color: var(--accent);
+	}
+	.edit.char {
+		width: 3ch;
+		text-align: center;
 	}
 	.numrow {
 		display: inline-flex;

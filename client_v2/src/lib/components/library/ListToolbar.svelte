@@ -162,10 +162,10 @@
 		return filter ? dateFilterLabel(filter) : value;
 	}
 
-	// Extra fields we can offer a discrete option list for: text, choice and
-	// boolean. (Numeric / range / datetime fields have no natural value picker, so
+	// Extra fields we can offer a discrete option list for: text, character, choice
+	// and boolean. (Numeric / range / datetime fields have no natural value picker, so
 	// they're not offered as filters here.)
-	const FILTERABLE_EXTRA_TYPES = [FieldType.text, FieldType.choice, FieldType.boolean];
+	const FILTERABLE_EXTRA_TYPES = [FieldType.text, FieldType.character, FieldType.choice, FieldType.boolean];
 
 	// A spool can be filtered by its own extra fields, its filament's, and its
 	// vendor's. Each entity's fields carry the query-param prefix the backend wants

@@ -14,6 +14,7 @@ from spoolman.database import spool as db_spool
 from spoolman.database import vendor as db_vendor
 from spoolman.exceptions import ItemNotFoundError
 from spoolman.extra_field_registry import (
+    CONVERTIBLE_TYPES,
     EntityType,
     ExtraField,
     ExtraFieldParameters,
@@ -122,15 +123,95 @@ def _remap_value(value: str, changes: dict[str, str | None], *, multi: bool) -> 
     return None if mapped is None else json.dumps(mapped)
 
 
+def _integer_as_character(value: str) -> str:
+    """Convert a stored integer value to a one-character value, or raise if it has more digits."""
+    try:
+        data = json.loads(value)
+    except json.JSONDecodeError:
+        data = value
+    text = str(data)
+    if isinstance(data, bool) or not isinstance(data, int) or len(text) != 1:
+        raise ValueError(text)
+    return json.dumps(text)
+
+
+async def _convert_to_character(db: AsyncSession, entity_type: EntityType, extra_field: ExtraField) -> ExtraField:
+    """Turn an integer field's stored values (and default) into single characters.
+
+    Every value must be a single digit (0-9); otherwise nothing changes and the values that
+    don't fit are named in the error.
+    """
+    model = FIELD_MODELS[entity_type]
+    rows = (await db.execute(sqlalchemy.select(model).where(model.key == extra_field.key))).scalars().all()
+    bad: set[str] = set()
+    converted: list[tuple[models.Base, str]] = []
+    for row in rows:
+        try:
+            converted.append((row, _integer_as_character(row.value)))
+        except ValueError as e:  # noqa: PERF203
+            bad.add(str(e))
+    default = extra_field.default_value
+    if default is not None:
+        try:
+            default = _integer_as_character(default)
+        except ValueError:
+            try:
+                # The client may already send the default as a character.
+                validate_extra_field_value(
+                    extra_field.model_copy(update={"default_value": None}),
+                    default,
+                )
+            except ValueError as e:
+                raise ValueError(f"Default value is not valid: {e}") from None
+    if bad:
+        raise ValueError(
+            "Only fields whose values are all single digits can become Character fields. "
+            f"Values with more than one digit: {', '.join(sorted(bad, key=lambda v: (len(v), v)))}.",
+        )
+    for row, value in converted:
+        row.value = value  # type: ignore[attr-defined]
+    logger.info(
+        "Converting extra field %r for %r from integer to character: %d stored values.",
+        extra_field.key,
+        entity_type.name,
+        len(converted),
+    )
+    return extra_field.model_copy(update={"default_value": default})
+
+
+async def _change_type(
+    db: AsyncSession,
+    entity_type: EntityType,
+    extra_field: ExtraField,
+    renamed_choices: dict[str, str] | None,
+) -> None:
+    """Save a field that changes type (integer to character), converting its stored values."""
+    if renamed_choices:
+        raise ValueError("Only existing choices of a choice field can be renamed.")
+    extra_field = await _convert_to_character(db, entity_type, extra_field)
+    try:
+        await add_or_update_extra_field(db, entity_type, extra_field, allow_type_change=True)
+    except ValueError:
+        await db.rollback()
+        raise
+
+
 async def update_extra_field(
     db: AsyncSession,
     entity_type: EntityType,
     extra_field: ExtraField,
     renamed_choices: dict[str, str] | None = None,
 ) -> None:
-    """Add or update an extra field, carrying renamed and removed choices over to stored values."""
+    """Add or update an extra field, carrying renamed and removed choices over to stored values.
+
+    An integer field can also become a character field when every stored value is a single
+    digit; the values are converted to match.
+    """
     extra_fields = await get_extra_fields(db, entity_type)
     existing = next((field for field in extra_fields if field.key == extra_field.key), None)
+    if existing is not None and (existing.field_type, extra_field.field_type) in CONVERTIBLE_TYPES:
+        await _change_type(db, entity_type, extra_field, renamed_choices)
+        return
     changes: dict[str, str | None] = {}
     if (
         existing is not None

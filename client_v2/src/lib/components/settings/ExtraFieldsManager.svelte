@@ -25,6 +25,7 @@
 
 	const FIELD_TYPE_LABELS: Record<FieldType, () => string> = {
 		[FieldType.text]: m['settings.extraFields.fieldType.text'],
+		[FieldType.character]: m['settings.extraFields.fieldType.character'],
 		[FieldType.boolean]: m['settings.extraFields.fieldType.boolean'],
 		[FieldType.choice]: m['settings.extraFields.fieldType.choice'],
 		[FieldType.datetime]: m['settings.extraFields.fieldType.datetime'],
@@ -82,6 +83,16 @@
 	let defaultJson = $state<string | undefined>(undefined);
 	let choices = $state<string[]>([]);
 	let originalChoices = $state<string[]>([]);
+	/** The saved type of the field being edited (an integer field can become a character one). */
+	let originalType = $state<FieldType | null>(null);
+	/** Types the field may be given: any while new; once saved, its own, or integer -> character. */
+	let typeOptions = $derived(
+		isNew
+			? Object.values(FieldType)
+			: originalType === FieldType.integer
+				? [FieldType.integer, FieldType.character]
+				: [fieldType]
+	);
 	/** Saved choices renamed in this edit: original name -> current name. */
 	let renames = $state<Record<string, string>>({});
 	/** The choice being renamed in place, and the text in its box. */
@@ -120,6 +131,7 @@
 		defaultJson = undefined;
 		choices = [];
 		originalChoices = [];
+		originalType = null;
 		renames = {};
 		editingChoice = null;
 		multiChoice = false;
@@ -140,6 +152,7 @@
 		defaultJson = f.default_value ?? undefined;
 		choices = [...(f.choices ?? [])];
 		originalChoices = [...(f.choices ?? [])];
+		originalType = f.field_type;
 		renames = {};
 		editingChoice = null;
 		multiChoice = f.multi_choice ?? false;
@@ -154,8 +167,16 @@
 	}
 
 	function onTypeChange(t: FieldType) {
+		const prevDefault = defaultJson;
 		fieldType = t;
 		defaultJson = undefined; // reset default when the type changes
+		if (!isNew && originalType === FieldType.integer && prevDefault !== undefined) {
+			// Converting a saved integer field: carry a single-digit default over as a character
+			// (and back, if the change is undone before saving).
+			const text = t === FieldType.character ? prevDefault : (JSON.parse(prevDefault) as string);
+			if (/^\d$/.test(String(text)))
+				defaultJson = t === FieldType.character ? JSON.stringify(String(text)) : String(text);
+		}
 		if (t !== FieldType.choice) {
 			choices = [];
 			multiChoice = false;
@@ -302,6 +323,13 @@
 			return;
 		}
 		if (!commitRename()) return;
+		if (
+			!isNew &&
+			originalType === FieldType.integer &&
+			fieldType === FieldType.character &&
+			!confirm(m['settings.extraFields.convertToCharacterConfirm']({ name: name.trim() }))
+		)
+			return;
 		const renamed = !isNew && isChoice ? renames : {};
 		if (!isNew && isChoice) {
 			const removed = originalChoices.filter((o) => !(o in renames) && !choices.includes(o));
@@ -457,10 +485,10 @@
 				<select
 					class="in"
 					value={fieldType}
-					disabled={!isNew}
+					disabled={typeOptions.length < 2}
 					onchange={(e) => onTypeChange(e.currentTarget.value as FieldType)}
 				>
-					{#each Object.values(FieldType) as t (t)}
+					{#each typeOptions as t (t)}
 						<option value={t}>{FIELD_TYPE_LABELS[t]()}</option>
 					{/each}
 				</select>

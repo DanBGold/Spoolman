@@ -424,6 +424,9 @@ def add_where_clause_extra_field(  # noqa: C901, PLR0912, PLR0915
                     field_condition = sqlalchemy.cast(field_table.value, sqlalchemy.Float) == float(parsed_value)
                 except ValueError as exc:
                     raise ValueError(f"Invalid float filter value for '{field_key}': {parsed_value}") from exc
+        elif field_type == ExtraFieldType.character:
+            # One character: always an exact match, on the DB-decoded scalar.
+            field_condition = _JsonScalarText(field_table.value) == parsed_value
         elif field_type == ExtraFieldType.boolean:
             field_condition = field_table.value == json.dumps(_parse_boolean_filter(parsed_value))
         elif field_type == ExtraFieldType.choice:

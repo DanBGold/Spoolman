@@ -29,6 +29,7 @@ class EntityType(Enum):
 
 class ExtraFieldType(Enum):
     text = "text"
+    character = "character"
     integer = "integer"
     integer_range = "integer_range"
     float = "float"
@@ -101,6 +102,11 @@ def validate_extra_field_value(field: ExtraFieldParameters, value: str) -> None:
     if field.field_type == ExtraFieldType.text:
         if not isinstance(data, str):
             raise ValueError("Value is not a string.")
+    elif field.field_type == ExtraFieldType.character:
+        if not isinstance(data, str):
+            raise ValueError("Value is not a string.")
+        if len(data) != 1:
+            raise ValueError("Value must be exactly one character.")
     elif field.field_type == ExtraFieldType.integer:
         # Python bool is a subclass of int, but JSON true/false are not integer values.
         if not isinstance(data, int) or isinstance(data, bool):
@@ -297,14 +303,27 @@ async def get_extra_fields(db: AsyncSession, entity_type: EntityType) -> list[Ex
     return fields
 
 
-async def add_or_update_extra_field(db: AsyncSession, entity_type: EntityType, extra_field: ExtraField) -> None:
+# Type changes an existing field may make; update_extra_field converts the stored values.
+CONVERTIBLE_TYPES = {(ExtraFieldType.integer, ExtraFieldType.character)}
+
+
+async def add_or_update_extra_field(
+    db: AsyncSession,
+    entity_type: EntityType,
+    extra_field: ExtraField,
+    *,
+    allow_type_change: bool = False,
+) -> None:
     """Add or update an extra field for a specific entity type."""
     validate_extra_field(extra_field)
 
     extra_fields = await get_extra_fields(db, entity_type)
     existing_field = next((field for field in extra_fields if field.key == extra_field.key), None)
     if existing_field is not None:
-        if existing_field.field_type != extra_field.field_type:
+        type_change = (existing_field.field_type, extra_field.field_type)
+        if existing_field.field_type != extra_field.field_type and not (
+            allow_type_change and type_change in CONVERTIBLE_TYPES
+        ):
             raise ValueError("Field type cannot be changed.")
         # Choices may be renamed or removed; update_extra_field moves the stored values along.
         if extra_field.field_type == ExtraFieldType.choice and existing_field.multi_choice != extra_field.multi_choice:

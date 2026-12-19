@@ -308,7 +308,7 @@ LOCATION_IS_COMPUTED = (
 # renamed by value. Multi-choice is excluded because its value is a JSON *array*: two spools
 # with overlapping-but-unequal selections are neither the same value nor cleanly different
 # ones, and there is no single value to match or write.
-SINGLE_VALUE_EXTRA_FIELD_TYPES = (ExtraFieldType.text, ExtraFieldType.choice)
+SINGLE_VALUE_EXTRA_FIELD_TYPES = (ExtraFieldType.text, ExtraFieldType.character, ExtraFieldType.choice)
 
 
 def _not_archived() -> ColumnElement:
@@ -467,7 +467,7 @@ def _extra_field_key(spool_fields: Sequence[ExtraField], reference: str) -> str:
     if field.field_type not in SINGLE_VALUE_EXTRA_FIELD_TYPES or is_multi_choice:
         raise ValueError(
             f"Spool extra field '{field_key}' does not hold a single plain value. "
-            f"Only text and single-choice fields do.",
+            f"Only text, character and single-choice fields do.",
         )
     return field_key
 
@@ -1415,7 +1415,11 @@ async def rename_field_value(
             raise ValueError(f"A location can be at most {LOCATION_MAX_LENGTH} characters.")
         stmt = sqlalchemy.update(models.Spool).where(models.Spool.location == value).values(location=new_value)
     elif field.startswith(EXTRA_FIELD_PREFIX):
-        field_key = _extra_field_key(await get_extra_fields(db, EntityType.spool), field)
+        spool_fields = await get_extra_fields(db, EntityType.spool)
+        field_key = _extra_field_key(spool_fields, field)
+        field_def = next(f for f in spool_fields if f.key == field_key)
+        if field_def.field_type == ExtraFieldType.character and len(new_value) != 1:
+            raise ValueError(f"'{field_def.name}' holds exactly one character.")
         # Match on the DB-decoded scalar, so which JSON encoding wrote the value doesn't matter;
         # store the new one the way the rest of the API does.
         stmt = (
