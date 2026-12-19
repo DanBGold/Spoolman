@@ -74,6 +74,26 @@ export function renderLabelDataUrl(
 	dpi: number = DEFAULT_DPI,
 	monochrome = false
 ): string {
+	const canvas = renderLabelCanvas(design, binding, baseUrl, logos, dpi);
+	if (monochrome) {
+		const ctx = canvas.getContext('2d');
+		if (ctx) {
+			const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+			thresholdToMono(img.data);
+			ctx.putImageData(img, 0, 0);
+		}
+	}
+	return canvas.toDataURL('image/png');
+}
+
+/** Rasterize one label onto a canvas at the given DPI (white background). */
+export function renderLabelCanvas(
+	design: LabelDesign,
+	binding: LabelBinding,
+	baseUrl: string,
+	logos: Map<string, HTMLImageElement>,
+	dpi: number = DEFAULT_DPI
+): HTMLCanvasElement {
 	const pxPerMm = pxPerMmForDpi(dpi);
 	const width = design.label.w * pxPerMm;
 	const height = design.label.h * pxPerMm;
@@ -148,22 +168,10 @@ export function renderLabelDataUrl(
 	stage.add(layer);
 	layer.draw();
 
-	let url: string;
-	if (monochrome) {
-		const canvas = stage.toCanvas({ pixelRatio: 1 });
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-			thresholdToMono(img.data);
-			ctx.putImageData(img, 0, 0);
-		}
-		url = canvas.toDataURL('image/png');
-	} else {
-		url = stage.toDataURL({ pixelRatio: 1, mimeType: 'image/png' });
-	}
+	const canvas = stage.toCanvas({ pixelRatio: 1 });
 	stage.destroy();
 	container.remove();
-	return url;
+	return canvas;
 }
 
 function waitForImages(root: HTMLElement): Promise<void> {

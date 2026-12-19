@@ -30,6 +30,15 @@
 	} from '$lib/labels/location';
 	import { printQueue } from '$lib/stores/printQueue.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
+	import PtouchPrintDialog from './PtouchPrintDialog.svelte';
+	import {
+		DEFAULT_PTOUCH_OPTIONS,
+		loadPtouchOptions,
+		ptouchBitmaps,
+		savePtouchOptions,
+		tapeForLabel,
+		type PtouchOptions
+	} from '$lib/labels/ptouch';
 
 	interface Props {
 		design: LabelDesign;
@@ -428,7 +437,49 @@
 	function printSelected() {
 		if (!serverPrinter.confirmKind(serverPrinter.target, 'label')) return;
 		if (serverPrinter.target === SYSTEM_PRINT) void doPrint();
+		else if (serverPrinter.isPtouch(serverPrinter.target)) void openPtouch(serverPrinter.target);
 		else void doServerPrint(serverPrinter.target);
+	}
+
+	// A Brother P-touch first asks for its print options (copies, quality, cutting),
+	// starting from the ones used last time.
+	let ptouchPrinter = $state<string | null>(null);
+	let ptouchInitial = $state<PtouchOptions>(DEFAULT_PTOUCH_OPTIONS);
+	const ptouchTape = $derived(tapeForLabel(design.label.h));
+	async function openPtouch(printer: string) {
+		if (bindings.length === 0) return;
+		try {
+			ptouchInitial = await loadPtouchOptions();
+		} catch (e) {
+			console.error('Failed to load the P-touch print options', e);
+		}
+		ptouchPrinter = printer;
+	}
+	async function doPtouchPrint(printer: string, options: PtouchOptions) {
+		ptouchPrinter = null;
+		savePtouchOptions(options).catch((e) => console.error('Failed to save the P-touch print options', e));
+		printing = true;
+		try {
+			const job = bindings;
+			const labels = await ptouchBitmaps(design, job, settings.baseUrl, options.highRes);
+			const ok = await serverPrinter.printPtouch({
+				printer,
+				title: `Spoolman labels (${job.length * options.copies})`,
+				tape_mm: ptouchTape,
+				labels,
+				copies: options.copies,
+				high_res: options.highRes,
+				auto_cut: options.autoCut && !options.specialTape,
+				chain_print: options.chainPrint && !options.specialTape,
+				special_tape: options.specialTape,
+				mirror: options.mirror
+			});
+			if (ok) printed(job);
+		} catch (e) {
+			console.error('P-touch print failed', e);
+		} finally {
+			printing = false;
+		}
 	}
 	async function doServerPrint(printer: string) {
 		if (bindings.length === 0) return;
@@ -938,6 +989,16 @@
 		</div>
 	</div>
 </div>
+
+<PtouchPrintDialog
+	open={ptouchPrinter !== null}
+	printer={ptouchPrinter ? serverPrinter.nameOf(ptouchPrinter) : ''}
+	tapeMm={ptouchTape}
+	labels={bindings.length}
+	initial={ptouchInitial}
+	onprint={(o) => ptouchPrinter && void doPtouchPrint(ptouchPrinter, o)}
+	oncancel={() => (ptouchPrinter = null)}
+/>
 
 <style>
 	.print-panel {

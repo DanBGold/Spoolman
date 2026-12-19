@@ -55,3 +55,21 @@ export function printErrorMessage(e: unknown): string {
 	}
 	return e instanceof Error ? e.message : String(e);
 }
+
+export interface PtouchPrintRequest {
+	printer: string;
+	title: string;
+	tape_mm: number;
+	labels: { width: number; height: number; data: string }[];
+	copies: number;
+	high_res: boolean;
+	auto_cut: boolean;
+	chain_print: boolean;
+	special_tape: boolean;
+	mirror: boolean;
+}
+
+/** Print labels on a Brother P-touch, as the printer's own raster commands built on the server. */
+export function printPtouchOnServer(req: PtouchPrintRequest): Promise<PrintResult> {
+	return postJson<PrintResult>('/print/ptouch', req);
+}

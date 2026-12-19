@@ -1,5 +1,7 @@
 """Print labels and reports on a printer attached to the Spoolman host."""
 
+import base64
+import binascii
 import json
 import logging
 from typing import Annotated
@@ -9,7 +11,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spoolman import printing
+from spoolman import printing, ptouch
 from spoolman.api.v1.models import Message
 from spoolman.database import setting as db_setting
 from spoolman.database.database import get_db_session
@@ -56,6 +58,30 @@ class PrintRequest(BaseModel):
             "e.g. label sheets whose first page skips used positions."
         ),
     )
+
+
+class PtouchLabel(BaseModel):
+    width: int = Field(ge=1, le=20000, description="Label length in dots (columns).")
+    height: int = Field(ge=1, le=512, description="Label height in dots at 180 dpi (rows).")
+    data: str = Field(
+        description="Base64 of the rows, top to bottom, 8 pixels per byte, MSB first, 1 = black.",
+    )
+
+
+class PtouchPrintRequest(BaseModel):
+    printer: str = Field(description="The P-touch print queue.")
+    title: str = Field("Spoolman", max_length=255, description="Job name shown in the print queue.")
+    tape_mm: float = Field(description="Tape width in mm: 3.5, 6, 9, 12, 18 or 24.")
+    labels: list[PtouchLabel] = Field(min_length=1, max_length=500, description="The labels, in order.")
+    copies: int = Field(1, ge=1, le=99, description="Copies of each label.")
+    high_res: bool = Field(default=False, description="High resolution (360 dpi along the tape).")
+    auto_cut: bool = Field(default=True, description="Cut after each label.")
+    chain_print: bool = Field(
+        default=False,
+        description="Don't feed and cut after the last label, so the next job starts on the same tape.",
+    )
+    special_tape: bool = Field(default=False, description="Special tape: never cut (e.g. fabric tape).")
+    mirror: bool = Field(default=False, description="Print mirrored (for the back of clear tape).")
 
 
 class PrintResult(BaseModel):
@@ -131,6 +157,14 @@ async def print_document(
                 status_code=400,
                 content=Message(message=f"Unknown printer: {printer or '(none set up)'}").model_dump(),
             )
+        if _is_ptouch(printer, printers):
+            # A raw P-touch queue would print the PDF's bytes as garbage on the tape.
+            return JSONResponse(
+                status_code=400,
+                content=Message(
+                    message=f"{printer} is a P-touch tape printer: it can only print labels from the Labels pages.",
+                ).model_dump(),
+            )
         pdf = await printing.html_to_pdf(body.html)
         job_id = await printing.print_pdf(
             printer,
@@ -144,3 +178,63 @@ async def print_document(
         return JSONResponse(status_code=503, content=Message(message=str(e)).model_dump())
     logger.info("Sent %r to %s as job %d (%d bytes PDF).", body.title, printer, job_id, len(pdf))
     return PrintResult(job_id=job_id, printer=printer, pages_pdf_bytes=len(pdf))
+
+
+def _is_ptouch(name: str, printers: list[printing.Printer]) -> bool:
+    p = next((p for p in printers if p.name == name), None)
+    return p is not None and ptouch.looks_like_ptouch(p.name, p.description, p.model)
+
+
+def _bitmaps(labels: list[PtouchLabel]) -> list[ptouch.Bitmap]:
+    out = []
+    for i, label in enumerate(labels, start=1):
+        try:
+            data = base64.b64decode(label.data, validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise ptouch.PtouchError(f"Label {i}: the image data isn't valid base64.") from e
+        bitmap = ptouch.Bitmap(label.width, label.height, data)
+        if len(data) != bitmap.row_bytes * label.height:
+            raise ptouch.PtouchError(f"Label {i}: the image data doesn't match its size.")
+        out.append(bitmap)
+    return out
+
+
+@router.post(
+    "/ptouch",
+    name="Print on a P-touch",
+    description=(
+        "Print labels on a Brother P-touch tape printer (a raw print queue, e.g. a Windows-shared "
+        "PT-D610BT) as the printer's own raster commands, with its print options."
+    ),
+    response_model=PrintResult,
+    responses={400: {"model": Message}, 503: {"model": Message}},
+)
+async def print_ptouch(body: PtouchPrintRequest) -> PrintResult | JSONResponse:
+    """Build the P-touch raster job and send it to the queue unchanged."""
+    reason = printing.unavailable_reason()
+    if reason:
+        return JSONResponse(status_code=503, content=Message(message=reason).model_dump())
+    try:
+        printers = await printing.list_printers()
+        if body.printer not in {p.name for p in printers}:
+            return JSONResponse(
+                status_code=400,
+                content=Message(message=f"Unknown printer: {body.printer}").model_dump(),
+            )
+        options = ptouch.Options(
+            copies=body.copies,
+            high_res=body.high_res,
+            auto_cut=body.auto_cut,
+            chain_print=body.chain_print,
+            special_tape=body.special_tape,
+            mirror=body.mirror,
+        )
+        job = ptouch.build_job(_bitmaps(body.labels), body.tape_mm, options)
+        job_id = await printing.print_raw(body.printer, job, title=body.title)
+    except ptouch.PtouchError as e:
+        return JSONResponse(status_code=400, content=Message(message=str(e)).model_dump())
+    except printing.PrintingError as e:
+        logger.warning("P-touch printing failed: %s", e)
+        return JSONResponse(status_code=503, content=Message(message=str(e)).model_dump())
+    logger.info("Sent %r to %s as job %d (%d bytes raster).", body.title, body.printer, job_id, len(job))
+    return PrintResult(job_id=job_id, printer=body.printer, pages_pdf_bytes=len(job))

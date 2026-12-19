@@ -77,6 +77,9 @@ register_setting("print_printer_roles", SettingType.OBJECT, json.dumps({}))
 # Spool ids marked "needs a new label" (e.g. after scanning it into a new location); the label
 # designer pre-selects them for printing and drops them once printed.
 register_setting("label_print_queue", SettingType.ARRAY, json.dumps([]))
+# The print options last used on a Brother P-touch (copies, quality, cutting, mirror), offered
+# again in its print dialog next time.
+register_setting("ptouch_print_options", SettingType.OBJECT, json.dumps({}))
 
 register_setting("extra_fields_vendor", SettingType.ARRAY, json.dumps([]))
 register_setting("extra_fields_filament", SettingType.ARRAY, json.dumps([]))

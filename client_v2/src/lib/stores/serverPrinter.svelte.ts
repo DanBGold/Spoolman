@@ -1,6 +1,14 @@
 // Whether the Spoolman server can print, and on which printer. Loaded on demand by
 // the pages that print (labels, reports) and the settings page.
-import { getPrintStatus, printErrorMessage, printOnServer, type PrintStatus } from '$lib/api/printing';
+import {
+	getPrintStatus,
+	printErrorMessage,
+	printOnServer,
+	printPtouchOnServer,
+	type PrintStatus,
+	type PtouchPrintRequest
+} from '$lib/api/printing';
+import { isPtouchPrinter } from '$lib/labels/ptouchPrinter';
 import { toasts } from '$lib/stores/toasts.svelte';
 import { settings, type PrinterRole } from '$lib/stores/settings.svelte';
 import * as m from '$lib/paraglide/messages';
@@ -63,6 +71,13 @@ class ServerPrinter {
 		return this.printer?.description || this.printer?.name || '';
 	}
 
+	/** Whether a server printer is a Brother P-touch tape printer (printed with its own options). */
+	isPtouch(printer: string): boolean {
+		if (printer === SYSTEM_PRINT) return false;
+		const p = this.status?.printers.find((x) => x.name === printer);
+		return isPtouchPrinter(p ?? { name: printer });
+	}
+
 	/** The role set for a printer in Settings, if any. */
 	roleOf(printer: string): PrinterRole | null {
 		return settings.printerRoles[printer] ?? null;
@@ -108,6 +123,12 @@ class ServerPrinter {
 		printer?: string,
 		opts: { firstPageFirst?: boolean } = {}
 	): Promise<boolean> {
+		const target = printer ?? this.target;
+		if (this.isPtouch(target)) {
+			// It takes raster commands only: a page would print as garbage on the tape.
+			toasts.error(m['printing.ptouch.labelsOnly']({ printer: this.nameOf(target) }));
+			return false;
+		}
 		this.sending = true;
 		try {
 			const r = await printOnServer(html, title, 1, printer, opts.firstPageFirst);
@@ -116,6 +137,27 @@ class ServerPrinter {
 			return true;
 		} catch (e) {
 			console.error('Server print failed', e);
+			toasts.error(m['printing.failed']({ error: printErrorMessage(e) }));
+			return false;
+		} finally {
+			this.sending = false;
+		}
+	}
+
+	/** A printer's display name. */
+	nameOf(printer: string): string {
+		return this.status?.printers.find((p) => p.name === printer)?.description || printer;
+	}
+
+	/** Print labels on a P-touch, with a toast for the outcome. Returns whether it was accepted. */
+	async printPtouch(req: PtouchPrintRequest): Promise<boolean> {
+		this.sending = true;
+		try {
+			const r = await printPtouchOnServer(req);
+			toasts.success(m['printing.sent']({ printer: this.nameOf(r.printer), job: String(r.job_id) }));
+			return true;
+		} catch (e) {
+			console.error('P-touch print failed', e);
 			toasts.error(m['printing.failed']({ error: printErrorMessage(e) }));
 			return false;
 		} finally {

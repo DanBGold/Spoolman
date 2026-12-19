@@ -74,6 +74,18 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 - Enable with `SPOOLMAN_PDF_RENDERER_URL=http://gotenberg:3000`, a `gotenberg/gotenberg:8`
   service, and the host's `/run/cups` mounted into the Spoolman container (see below).
 
+### Brother P-touch tape printer (PT-D610BT)
+- A print queue named like a P-touch (e.g. `Brother_PT-D610BT`, a raw CUPS queue for the printer
+  shared from a Windows PC) is printed in the printer's own raster commands, built on the server
+  (`spoolman/ptouch.py`, after Brother's raster reference for the 128-pin 180 dpi PT models), since
+  Brother has no Linux driver for it on ARM and a Windows share passes data straight through.
+- Print to it opens a dialog like the P-touch Editor's: Copies, Quality (Standard / High
+  Resolution), Auto Cut, Chain Print, Special Tape (No Cut) and Mirror Print, with Print and Cancel.
+  It starts from the choices made last time (`ptouch_print_options` setting, shared by all devices).
+- The tape is the width closest to the label's height (3.5-24 mm); the label prints at true size,
+  centred across the tape, and anything outside the tape's printable area is left off.
+- Reports and other page printing refuse a P-touch queue (it would print the PDF as garbage).
+
 ### Field names say what they belong to
 - Fields that vendors, filaments and spools share are labelled with their owner, e.g. **Vendor Name**,
   **Filament Name**, **Spool ID**, **Filament Comment**, everywhere in the app and as default report

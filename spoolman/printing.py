@@ -275,6 +275,22 @@ async def print_pdf(
     job_attrs = [(TAG_INTEGER, "copies", [_int(max(1, copies))])]
     if first_page_first:
         job_attrs.append((TAG_NAME, "outputorder", [b"normal"]))
+    return await _submit(printer, pdf, title=title, document_format=b"application/pdf", job_attrs=job_attrs)
+
+
+async def print_raw(printer: str, data: bytes, *, title: str) -> int:
+    """Submit printer-ready data (e.g. P-touch raster commands) unchanged; returns the job id."""
+    return await _submit(printer, data, title=title, document_format=b"application/vnd.cups-raw", job_attrs=[])
+
+
+async def _submit(
+    printer: str,
+    data: bytes,
+    *,
+    title: str,
+    document_format: bytes,
+    job_attrs: list[tuple[int, str, list[bytes]]],
+) -> int:
     body = encode_request(
         OP_PRINT_JOB,
         2,
@@ -282,11 +298,11 @@ async def print_pdf(
             (TAG_URI, "printer-uri", [f"ipp://localhost/printers/{printer}".encode()]),
             (TAG_NAME, "requesting-user-name", [b"spoolman"]),
             (TAG_NAME, "job-name", [title.encode()[:255] or b"Spoolman"]),
-            (TAG_MIME, "document-format", [b"application/pdf"]),
+            (TAG_MIME, "document-format", [document_format]),
         ],
-        job_attrs,
+        job_attrs or None,
     )
-    resp = await _ipp(f"/printers/{printer}", body + pdf)
+    resp = await _ipp(f"/printers/{printer}", body + data)
     if not resp.ok:
         message = _text(resp.first(TAG_OPERATION), "status-message")
         raise PrintingError(
