@@ -121,6 +121,19 @@ can't share a type and number. Choosing "New type..." adds a type to the Room/Pr
 list is kept in the `printers_3d` setting (id, name, brand, model, room, rack), ready for sending
 filament details to a printer when a spool moves to its location.
 
+**Creality K-series printers with a CFS** (K2 Plus): give the printer its IP address and the
+connection "Creality K-series with CFS". The third and fourth location fields then name a slot:
+Shelf/CFS is the CFS box (1-4, or 0 for the spool holder) and Container/Slot the slot (1-4 or A-D).
+- Moving a spool into a slot (or changing its filament) writes the slot's material type, brand,
+  name, colour and nozzle range (extruder temperature -30/+20, or by material) over the printer's
+  port 9999 WebSocket (`modifyMaterial`, as Creality Print does). RFID-tagged slots are left to
+  the tag. Writes wait while the printer prints. "Send now" on the page writes every slot again.
+- Every 5 s Spoolman reads Moonraker (port 7125) `box` and `print_stats`: the slot feeding the
+  nozzle and the print's filament used; the difference is taken off the spool at that slot. Don't
+  also turn on Moonraker's own [spoolman] section, or use is counted twice.
+- The page shows each printer's state and a Recent activity list (GET /api/v1/printer3d/status,
+  POST /api/v1/printer3d/{id}/sync). Code: `spoolman/printers3d.py`.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager, joinedload
 from sqlalchemy.sql.functions import coalesce
 
-from spoolman import spool_location
+from spoolman import printers3d, spool_location
 from spoolman.api.v1.models import (
     EventType,
     Spool,
@@ -1340,15 +1340,17 @@ async def find_lot_numbers(
 
 
 async def spool_changed(spool: models.Spool, typ: EventType) -> None:
-    """Notify websocket clients that a spool has changed."""
+    """Notify websocket clients that a spool has changed, and 3D printers it moved into."""
     try:
+        payload = Spool.from_db(spool)
+        printers3d.notify(payload, deleted=typ == EventType.DELETED)
         await websocket_manager.send(
             ("spool", str(spool.id)),
             SpoolEvent(
                 type=typ,
                 resource="spool",
                 date=datetime.utcnow(),
-                payload=Spool.from_db(spool),
+                payload=payload,
             ),
         )
     except Exception:

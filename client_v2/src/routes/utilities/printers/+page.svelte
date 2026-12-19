@@ -7,7 +7,14 @@
 	import { fields } from '$lib/stores/fields.svelte';
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import {
+		getPrinter3dStatus,
+		syncPrinter3d,
+		type Printer3dEvent,
+		type Printer3dState
+	} from '$lib/api/printer3d';
+	import {
 		PRINTERS_3D_SETTING,
+		PRINTER_CONNECTIONS,
 		newPrinterId,
 		nextRack,
 		parsePrinters,
@@ -30,6 +37,62 @@
 		fields.ensure('spool');
 		void load();
 	});
+
+	// What the server last saw of each connected printer, and what it sent or counted,
+	// refreshed every few seconds while the page is open.
+	let states = $state<Record<string, Printer3dState>>({});
+	let events = $state<Printer3dEvent[]>([]);
+	async function refreshStatus() {
+		try {
+			const s = await getPrinter3dStatus();
+			states = s.printers;
+			events = s.events;
+		} catch (e) {
+			console.error('Failed to load 3D printer status', e);
+		}
+	}
+	$effect(() => {
+		void refreshStatus();
+		const t = setInterval(() => void refreshStatus(), 5000);
+		return () => clearInterval(t);
+	});
+
+	function stateText(p: Printer3d): string {
+		const st = states[p.id];
+		if (!st || !st.checked) return m['utilities.printers3d.status.waiting']();
+		if (!st.online) return m['utilities.printers3d.status.offline']();
+		const printing = st.state === 'printing' || st.state === 'paused';
+		const base = printing
+			? m['utilities.printers3d.status.printing']({ slot: st.active })
+			: m['utilities.printers3d.status.online']();
+		return st.pending
+			? `${base} · ${m['utilities.printers3d.status.pending']({ count: String(st.pending) })}`
+			: base;
+	}
+
+	let syncing = $state<string | null>(null);
+	async function sync(p: Printer3d) {
+		syncing = p.id;
+		try {
+			const sent = await syncPrinter3d(p.id);
+			toasts.info(m['utilities.printers3d.sent']({ count: String(sent), name: p.name }));
+			await refreshStatus();
+		} catch (e) {
+			console.error('Failed to send spools to 3D printer', e);
+			toasts.error(m['utilities.printers3d.sendFailed']());
+		} finally {
+			syncing = null;
+		}
+	}
+
+	function timeText(t: number): string {
+		return new Date(t * 1000).toLocaleString(undefined, {
+			month: 'short',
+			day: 'numeric',
+			hour: 'numeric',
+			minute: '2-digit'
+		});
+	}
 
 	async function load() {
 		try {
@@ -67,7 +130,16 @@
 		const room = p?.room ?? roomChoices?.[0] ?? '';
 		editing = p
 			? { ...p }
-			: { id: newPrinterId(), name: '', brand: '', model: '', room, rack: nextRack(printers, room) };
+			: {
+					id: newPrinterId(),
+					name: '',
+					brand: '',
+					model: '',
+					room,
+					rack: nextRack(printers, room),
+					address: '',
+					connection: ''
+				};
 		typingType = !!p && roomChoices !== null && !roomChoices.includes(p.room);
 		rackTouched = false;
 		problem = null;
@@ -106,7 +178,8 @@
 			brand: editing.brand.trim(),
 			model: editing.model.trim(),
 			room: editing.room.trim(),
-			rack: editing.rack.trim()
+			rack: editing.rack.trim(),
+			address: editing.address.trim()
 		};
 		problem = printerProblem(p, printers);
 		if (problem) return;
@@ -156,6 +229,8 @@
 				return m['utilities.printers3d.errors.number']({ field: rackField?.name ?? '' });
 			case 'taken':
 				return m['utilities.printers3d.errors.taken']();
+			case 'address':
+				return m['utilities.printers3d.errors.address']();
 		}
 	}
 </script>
@@ -191,12 +266,27 @@
 						</div>
 						{#each sorted as p (p.id)}
 							<div class="row" class:current={editing?.id === p.id}>
-								<span class="strong">{p.name}</span>
+								<span>
+									<span class="strong">{p.name}</span>
+									{#if p.connection}
+										<span class="state" class:off={states[p.id]?.checked && !states[p.id]?.online}
+											>{stateText(p)}</span
+										>
+									{/if}
+								</span>
 								<span>{p.brand || '—'}</span>
 								<span>{p.model || '—'}</span>
 								<span>{p.room}</span>
 								<span class="mono">{p.rack}</span>
 								<span class="act">
+									{#if p.connection && p.address}
+										<button
+											class="mini"
+											onclick={() => sync(p)}
+											disabled={syncing === p.id}
+											title={m['utilities.printers3d.sendHint']()}>{m['utilities.printers3d.send']()}</button
+										>
+									{/if}
 									<button class="mini" onclick={() => open(p)}>{m['buttons.edit']()}</button>
 									<button class="mini danger" onclick={() => (deleting = p)}>{m['buttons.delete']()}</button>
 								</span>
@@ -271,7 +361,35 @@
 								aria-required="true"
 							/>
 						</label>
+						<label class="fld">
+							<span>{m['utilities.printers3d.connection']()}</span>
+							<select class="in" bind:value={editing.connection}>
+								<option value="">{m['utilities.printers3d.connectionNone']()}</option>
+								{#each PRINTER_CONNECTIONS as c (c)}
+									<option value={c}>{m['utilities.printers3d.connectionCrealityK']()}</option>
+								{/each}
+							</select>
+						</label>
+						{#if editing.connection}
+							<label class="fld">
+								<span
+									>{m['utilities.printers3d.address']()} <span class="req" aria-hidden="true">*</span></span
+								>
+								<input
+									class="in mono"
+									class:invalid={problem === 'address'}
+									bind:value={editing.address}
+									placeholder="192.168.1.138"
+									aria-required="true"
+								/>
+							</label>
+						{/if}
 					</div>
+					{#if editing.connection}
+						<div class="hint">
+							{m['utilities.printers3d.connectionHint']()}
+						</div>
+					{/if}
 					<div class="hint">
 						{m['utilities.printers3d.locationHint']({ room: roomField.name, rack: rackField.name })}
 						{#if typingType && roomChoices !== null}
@@ -288,6 +406,25 @@
 						<Button onclick={save} disabled={saving}>{m['buttons.save']()}</Button>
 					</div>
 				</div>
+			{/if}
+
+			{#if printers.some((p) => p.connection)}
+				<div class="sec-label">{m['utilities.printers3d.activity']()}</div>
+				<Card>
+					{#if events.length === 0}
+						<div class="empty">{m['utilities.printers3d.noActivity']()}</div>
+					{:else}
+						<ul class="events">
+							{#each events as e, i (i)}
+								<li class:err={e.error}>
+									<span class="when">{timeText(e.time)}</span>
+									<span class="who">{e.printer}</span>
+									<span class="what">{e.message}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				</Card>
 			{/if}
 		{/if}
 	</div>
@@ -356,6 +493,51 @@
 	}
 	.strong {
 		font-weight: 600;
+	}
+	.state {
+		display: block;
+		margin-top: 2px;
+		font-size: 11px;
+		color: var(--text-dim);
+	}
+	.state.off {
+		color: var(--danger-soft);
+	}
+	.sec-label {
+		font-size: 11px;
+		text-transform: uppercase;
+		letter-spacing: 0.07em;
+		color: var(--text-dim);
+		padding: 22px 0 8px;
+	}
+	.events {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		max-height: 320px;
+		overflow-y: auto;
+	}
+	.events li {
+		display: grid;
+		grid-template-columns: auto auto 1fr;
+		gap: 10px;
+		padding: 8px 14px;
+		font-size: 12px;
+	}
+	.events li:not(:first-child) {
+		border-top: 1px solid var(--border-soft);
+	}
+	.events .when,
+	.events .who {
+		color: var(--text-dim);
+		white-space: nowrap;
+	}
+	.events li.err .what {
+		color: var(--danger-soft);
+	}
+	.mini:disabled {
+		opacity: 0.55;
+		cursor: default;
 	}
 	.mono {
 		font-family: var(--font-mono, monospace);

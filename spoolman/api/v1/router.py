@@ -24,6 +24,7 @@ from . import (
     label_logo,
     models,
     other,
+    printer3d,
     printing,
     search,
     setting,
@@ -134,3 +135,4 @@ app.include_router(search.router)
 app.include_router(tag.router)
 app.include_router(printing.router)
 app.include_router(label_logo.router)
+app.include_router(printer3d.router)

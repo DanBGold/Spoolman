@@ -13,7 +13,19 @@ export interface Printer3d {
 	room: string;
 	/** Value of the rack location field: the printer number, one character. */
 	rack: string;
+	/** Host name or IP address on the network; empty when Spoolman doesn't talk to it. */
+	address: string;
+	/** How Spoolman talks to it: '' (not at all) or a PrinterConnection. */
+	connection: string;
 }
+
+/**
+ * Ways Spoolman can talk to a printer. A Creality K-series printer with a CFS (K2 Plus, ...)
+ * gets the material of a spool moved into one of its slots, and its filament use is taken
+ * off the spool in the slot feeding the nozzle.
+ */
+export const PRINTER_CONNECTIONS = ['creality_k'] as const;
+export type PrinterConnection = (typeof PRINTER_CONNECTIONS)[number];
 
 export const PRINTERS_3D_SETTING = 'printers_3d';
 
@@ -36,7 +48,9 @@ export function parsePrinters(raw: unknown): Printer3d[] {
 			brand: text(r.brand),
 			model: text(r.model),
 			room: text(r.room),
-			rack: text(r.rack)
+			rack: text(r.rack),
+			address: text(r.address).trim(),
+			connection: text(r.connection)
 		});
 	}
 	return out;
@@ -57,7 +71,7 @@ export function nextRack(printers: Printer3d[], room: string, exceptId?: string)
 	return '';
 }
 
-export type PrinterProblem = 'name' | 'room' | 'rack' | 'taken';
+export type PrinterProblem = 'name' | 'room' | 'rack' | 'taken' | 'address';
 
 /** What stops this printer being saved alongside the others, if anything. */
 export function printerProblem(p: Printer3d, printers: Printer3d[]): PrinterProblem | null {
@@ -65,6 +79,8 @@ export function printerProblem(p: Printer3d, printers: Printer3d[]): PrinterProb
 	if (!p.room.trim()) return 'room';
 	if ([...p.rack].length !== 1) return 'rack';
 	if (printers.some((o) => o.id !== p.id && o.room === p.room && o.rack === p.rack)) return 'taken';
+	if (p.connection && !p.address.trim()) return 'address';
+	if (p.address && !/^[A-Za-z0-9.-]+$/.test(p.address.trim())) return 'address';
 	return null;
 }
 

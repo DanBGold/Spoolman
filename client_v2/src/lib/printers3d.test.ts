@@ -7,7 +7,9 @@ const p = (id: string, room: string, rack: string, name = id): Printer3d => ({
 	brand: 'Creality',
 	model: 'K2 Plus',
 	room,
-	rack
+	rack,
+	address: '',
+	connection: ''
 });
 
 describe('parsePrinters', () => {
@@ -20,7 +22,9 @@ describe('parsePrinters', () => {
 				{ name: 'no id' },
 				{ id: 'a', name: 'A', brand: 'B', model: 'M', room: 'K3', rack: 1 }
 			])
-		).toEqual([{ id: 'a', name: 'A', brand: 'B', model: 'M', room: 'K3', rack: '1' }]);
+		).toEqual([
+			{ id: 'a', name: 'A', brand: 'B', model: 'M', room: 'K3', rack: '1', address: '', connection: '' }
+		]);
 	});
 });
 
@@ -54,6 +58,11 @@ describe('printerProblem', () => {
 		expect(printerProblem(p('b', 'K3', ''), list)).toBe('rack');
 		expect(printerProblem(p('b', 'K3', '12'), list)).toBe('rack');
 		expect(printerProblem(p('b', 'K3', '1'), list)).toBe('taken');
+		expect(printerProblem({ ...p('b', 'K3', '2'), connection: 'creality_k' }, list)).toBe('address');
+		expect(printerProblem({ ...p('b', 'K3', '2'), address: 'http://x' }, list)).toBe('address');
+		expect(
+			printerProblem({ ...p('b', 'K3', '2'), address: '192.168.1.138', connection: 'creality_k' }, list)
+		).toBeNull();
 	});
 });
 
