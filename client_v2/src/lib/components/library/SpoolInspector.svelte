@@ -246,18 +246,20 @@
 	}
 
 	/**
-	 * Set how much has been used from the spool. Like `setFullWeight`, the cache gets the
-	 * remaining weight (and the unused flag) worked out the way the server will, and only
-	 * the used weight is sent. Clearing the field means nothing used.
+	 * Set how much filament is left on the spool — what can be weighed, unlike how much
+	 * went into a new spool. The server works the used weight out from the spool's full
+	 * weight; like `setFullWeight`, the cache gets the same figures (and the unused flag)
+	 * straight away, and only the remaining weight is sent.
 	 */
-	function setUsedWeight(v: number) {
-		const usedWeight = Math.max(0, v);
+	function setRemainingWeight(v: number) {
+		const remaining = Math.max(0, v);
+		const usedWeight = spool.initial - remaining;
 		inventory.patchSpool(spool.id, {
+			remaining,
 			usedWeight,
-			remaining: Math.max(spool.initial - usedWeight, 0),
 			unused: usedWeight < USED_EPSILON_GRAMS
 		});
-		saver.push(spool.id, { usedWeight });
+		saver.push(spool.id, { remaining });
 	}
 
 	/**
@@ -569,17 +571,15 @@
 					/>
 					{#if weightOverride}<OverrideMark label={weightOverride} />{/if}
 				</Field>
-				<Field label={m['spool.fields.usedWeight']()} help={m['spool.fieldsHelp.usedWeight']()}>
+				<Field label={m['spool.fields.remainingWeight']()} help={m['spool.fieldsHelp.remainingWeight']()}>
 					<NumberInput
 						dense
 						width="285px"
 						unit="g"
 						step={1}
 						min={0}
-						placeholder="0"
-						value={Math.round(spool.usedWeight * 100) / 100}
-						onchange={(v) => setUsedWeight(v)}
-						onclear={() => setUsedWeight(0)}
+						value={Math.round(spool.remaining * 100) / 100}
+						onchange={(v) => setRemainingWeight(v)}
 					/>
 				</Field>
 				<Field label={m['spool.fields.spoolWeight']()} help={m['spool.fieldsHelp.spoolWeight']()}>

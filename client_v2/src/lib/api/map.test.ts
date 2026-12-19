@@ -152,12 +152,8 @@ describe('mapSpool — tags', () => {
 	});
 });
 
-describe('spoolPatchToApi — used weight', () => {
-	it('sends the used weight', () => {
-		expect(spoolPatchToApi({ usedWeight: 950 })).toEqual({ used_weight: 950 });
-	});
-
-	it('lets a remaining weight win over a used weight in the same patch', () => {
-		expect(spoolPatchToApi({ usedWeight: 950, remaining: 50 })).toEqual({ remaining_weight: 50 });
+describe('spoolPatchToApi — remaining weight', () => {
+	it('sends the remaining weight', () => {
+		expect(spoolPatchToApi({ remaining: 50 })).toEqual({ remaining_weight: 50 });
 	});
 });

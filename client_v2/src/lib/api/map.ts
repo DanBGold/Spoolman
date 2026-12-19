@@ -227,9 +227,6 @@ export function spoolPatchToApi(patch: SpoolPatch): Json {
 	if ('comment' in patch) out.comment = patch.comment ?? '';
 	if ('archived' in patch) out.archived = patch.archived;
 	if ('remaining' in patch) out.remaining_weight = patch.remaining;
-	// The used weight itself (remaining follows from it on the server). Not sent together
-	// with `remaining`, which the server would read as a second, conflicting answer.
-	if ('usedWeight' in patch && !('remaining' in patch)) out.used_weight = patch.usedWeight;
 	// The spool's own full weight. `initial` is the effective one (the filament's
 	// when the spool has none), so writing it is what turns the fallback into a
 	// value the spool keeps for itself — which is the point when its filament changes.
