@@ -151,3 +151,13 @@ describe('mapSpool — tags', () => {
 		expect(mapSpool({ id: 1, used_weight: 0, filament: { id: 9 } }).tags).toEqual([]);
 	});
 });
+
+describe('spoolPatchToApi — used weight', () => {
+	it('sends the used weight', () => {
+		expect(spoolPatchToApi({ usedWeight: 950 })).toEqual({ used_weight: 950 });
+	});
+
+	it('lets a remaining weight win over a used weight in the same patch', () => {
+		expect(spoolPatchToApi({ usedWeight: 950, remaining: 50 })).toEqual({ remaining_weight: 50 });
+	});
+});

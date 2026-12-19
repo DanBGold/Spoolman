@@ -134,6 +134,11 @@ Shelf/CFS is the CFS box (1-4, or 0 for the spool holder) and Container/Slot the
 - The page shows each printer's state and a Recent activity list (GET /api/v1/printer3d/status,
   POST /api/v1/printer3d/{id}/sync). Code: `spoolman/printers3d.py`.
 
+### Editable used weight
+The spool panel has a **Used Weight** box next to Spool Net Weight: type how much has been used
+and the remaining weight and gauge follow (clearing it means nothing used). It saves like the
+other fields, as `used_weight` on PATCH /spool/{id}.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.

@@ -42,6 +42,7 @@
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
 	import { trackSave } from '$lib/utils/autosave';
+	import { USED_EPSILON_GRAMS } from '$lib/api/map';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import * as m from '$lib/paraglide/messages';
@@ -242,6 +243,21 @@
 	function set(patch: Partial<Spool>) {
 		inventory.patchSpool(spool.id, patch);
 		saver.push(spool.id, patch);
+	}
+
+	/**
+	 * Set how much has been used from the spool. Like `setFullWeight`, the cache gets the
+	 * remaining weight (and the unused flag) worked out the way the server will, and only
+	 * the used weight is sent. Clearing the field means nothing used.
+	 */
+	function setUsedWeight(v: number) {
+		const usedWeight = Math.max(0, v);
+		inventory.patchSpool(spool.id, {
+			usedWeight,
+			remaining: Math.max(spool.initial - usedWeight, 0),
+			unused: usedWeight < USED_EPSILON_GRAMS
+		});
+		saver.push(spool.id, { usedWeight });
 	}
 
 	/**
@@ -552,6 +568,19 @@
 						onclear={() => setFullWeight(undefined)}
 					/>
 					{#if weightOverride}<OverrideMark label={weightOverride} />{/if}
+				</Field>
+				<Field label={m['spool.fields.usedWeight']()} help={m['spool.fieldsHelp.usedWeight']()}>
+					<NumberInput
+						dense
+						width="285px"
+						unit="g"
+						step={1}
+						min={0}
+						placeholder="0"
+						value={Math.round(spool.usedWeight * 100) / 100}
+						onchange={(v) => setUsedWeight(v)}
+						onclear={() => setUsedWeight(0)}
+					/>
 				</Field>
 				<Field label={m['spool.fields.spoolWeight']()} help={m['spool.fieldsHelp.spoolWeight']()}>
 					<NumberInput
