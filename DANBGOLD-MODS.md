@@ -77,8 +77,12 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 ### Brother P-touch tape printer (PT-D610BT)
 - A print queue named like a P-touch (e.g. `Brother_PT-D610BT`, a raw CUPS queue for the printer
   shared from a Windows PC) is printed in the printer's own raster commands, built on the server
-  (`spoolman/ptouch.py`, after Brother's raster reference for the 128-pin 180 dpi PT models), since
-  Brother has no Linux driver for it on ARM and a Windows share passes data straight through.
+  (`spoolman/ptouch.py`), since Brother has no Linux driver for it on ARM and a Windows share
+  passes data straight through. The commands copy what Brother's Windows driver sends (captured
+  with "print to file"; a test checks against that capture), with the option bits from Brother's
+  raster reference for the 128-pin 180 dpi PT models.
+- The Pi signs in to the Windows share with a local Windows account made for printing
+  (`smb://<user>:<password>@<PC>/Brother%20PT-D610BT`); a Microsoft/Entra work account is refused.
 - Print to it opens a dialog like the P-touch Editor's: Copies, Quality (Standard / High
   Resolution), Auto Cut, Chain Print, Special Tape (No Cut) and Mirror Print, with Print and Cancel.
   It starts from the choices made last time (`ptouch_print_options` setting, shared by all devices).

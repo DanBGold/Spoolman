@@ -2,8 +2,11 @@
 
 Brother publishes no Linux driver for these printers on ARM, and a Windows-shared P-touch only
 passes data straight through to the printer (a "raw" queue). So Spoolman builds the printer's
-raster commands itself, following Brother's raster command reference for the 128-pin, 180 dpi
-PT models (PT-E550W/P750W/P710BT, which the PT-D610BT shares its print head with).
+raster commands itself. They copy what Brother's own Windows driver for the PT-D610BT sends
+(captured with "print to file"): each label is a block of its own, with the driver's header and
+setup commands, uncompressed raster lines, and a form feed. The option bits (auto cut, mirror,
+chain printing, special tape, high resolution) are the ones in Brother's raster command reference
+for the 128-pin, 180 dpi PT models.
 
 The browser sends each label as a 1-bit bitmap: rows top to bottom, each row packed 8 pixels
 per byte, most significant bit first, 1 = black. Its height is the label's height at 180 dpi;
@@ -32,6 +35,13 @@ TAPES: dict[float, tuple[int, int]] = {
 
 # Feed margin before/after each label: 14 dots = 2 mm at 180 dpi (the printer's minimum).
 MARGIN_DOTS = 14
+
+# The block header the Windows driver puts before each label (74 bytes, naming its port
+# component), and its setup commands whose meaning Brother doesn't document.
+HEADER_SIZE = 74
+HEADER_NAME = "BSP21Ar.dll".encode("utf-16-le") + b"\x00\x00"
+DRIVER_MAGIC = bytes.fromhex("1b69554a000c208810e73fe600005d000000")  # ESC i U J ...
+DRIVER_SETUP = b"\x1bip\x00" + b"\x1biL\x00\x01\x01" + b"\x1biC\x01\xff\xff\xff"
 
 
 class PtouchError(ValueError):
@@ -93,26 +103,37 @@ def raster_lines(label: Bitmap, tape_mm: float) -> list[bytes]:
     return lines
 
 
-def packbits(data: bytes) -> bytes:
-    """TIFF PackBits compression (the printer's `M 02` mode)."""
-    out = bytearray()
-    i = 0
-    n = len(data)
-    while i < n:
-        # A run of 2+ equal bytes (up to 128).
-        run = 1
-        while i + run < n and run < 128 and data[i + run] == data[i]:  # noqa: PLR2004
-            run += 1
-        if run > 1:
-            out += bytes([257 - run, data[i]])
-            i += run
-            continue
-        # Literal bytes until the next run of 2 equal bytes (up to 128).
-        start = i
-        while i < n and i - start < 128 and not (i + 1 < n and data[i] == data[i + 1]):  # noqa: PLR2004
-            i += 1
-        out += bytes([i - start - 1]) + data[start:i]
-    return bytes(out)
+def _block_header(length: int, width_byte: int, *, high_res: bool) -> bytes:
+    header = bytearray(HEADER_SIZE)
+    header[0:4] = HEADER_SIZE.to_bytes(4, "little")
+    header[4:8] = length.to_bytes(4, "little")  # the whole block, header included
+    header[8:16] = bytes([5, 1, 1, 1, 1, 0, 0, 0])
+    header[16 : 16 + len(HEADER_NAME)] = HEADER_NAME
+    header[55] = width_byte
+    header[56] = 0x09 if high_res else 0x01
+    return bytes(header)
+
+
+def _label_block(lines: list[bytes], width_byte: int, options: Options) -> bytes:
+    various = (0x40 if options.auto_cut else 0) | (0x80 if options.mirror else 0)
+    advanced = (
+        (0 if options.chain_print else 0x08)  # 0x08: no chain printing (feed and cut the last label)
+        | (0x10 if options.special_tape else 0)  # special tape: never cut
+        | (0x40 if options.high_res else 0)
+    )
+    margin = MARGIN_DOTS * (2 if options.high_res else 1)
+    # Print information: valid flags (0x04 width, 0x80 recover; + 0x02 media in high
+    # resolution, media 0x09), width, length (0 = continuous), raster line count, first page.
+    info = bytes([0x86, 0x09] if options.high_res else [0x84, 0x00]) + bytes([width_byte, 0x00])
+    body = bytearray(b"\x1bia\x01" + b"\x1bi!\x01" + DRIVER_MAGIC)
+    body += b"\x1biz" + info + len(lines).to_bytes(4, "little") + b"\x00\x00"
+    body += b"\x1biM" + bytes([various]) + b"\x1biK" + bytes([advanced]) + DRIVER_SETUP
+    body += b"\x1bid" + margin.to_bytes(2, "little")
+    body += b"M\x00"  # no compression
+    for line in lines:
+        body += b"G" + len(line).to_bytes(2, "little") + line
+    body += b"\x0c"
+    return _block_header(HEADER_SIZE + len(body), width_byte, high_res=options.high_res) + bytes(body)
 
 
 def build_job(labels: list[Bitmap], tape_mm: float, options: Options) -> bytes:
@@ -121,38 +142,12 @@ def build_job(labels: list[Bitmap], tape_mm: float, options: Options) -> bytes:
         raise PtouchError(f"Unsupported tape width: {tape_mm} mm.")
     if not labels:
         raise PtouchError("Nothing to print.")
-    pages = [raster_lines(label, tape_mm) for label in labels for _ in range(max(1, options.copies))]
-
-    # Invalidate (clears a half-received job), initialize, switch to raster mode.
-    out = bytearray(b"\x00" * 100 + b"\x1b@" + b"\x1bia\x01")
-    various = (0x40 if options.auto_cut else 0) | (0x80 if options.mirror else 0)
-    advanced = (
-        (0 if options.chain_print else 0x08)  # 0x08: no chain printing (feed and cut the last label)
-        | (0x10 if options.special_tape else 0)  # special tape: never cut
-        | (0x40 if options.high_res else 0)
-    )
-    margin = MARGIN_DOTS * (2 if options.high_res else 1)
     width_byte = 4 if tape_mm == 3.5 else int(tape_mm)  # noqa: PLR2004 - 3.5 mm is reported as 4
-    for index, lines in enumerate(pages):
-        count = len(lines)
-        # Print information: valid flags (0x04 width, 0x80 recover), media type left to the
-        # printer, width, length (0 = continuous), raster line count, page (0 first, 1 other).
-        out += b"\x1biz" + bytes([0x84, 0x00, width_byte, 0x00]) + count.to_bytes(4, "little")
-        out += bytes([0 if index == 0 else 1, 0x00])
-        out += b"\x1biM" + bytes([various])
-        if options.auto_cut:
-            out += b"\x1biA\x01"  # cut after every label
-        out += b"\x1biK" + bytes([advanced])
-        out += b"\x1bid" + margin.to_bytes(2, "little")
-        out += b"M\x02"  # TIFF (PackBits) compression
-        for line in lines:
-            if not any(line):
-                out += b"Z"
-            else:
-                packed = packbits(line)
-                out += b"G" + len(packed).to_bytes(2, "little") + packed
-        out += b"\x1a" if index == len(pages) - 1 else b"\x0c"
-    return bytes(out)
+    blocks = []
+    for label in labels:
+        block = _label_block(raster_lines(label, tape_mm), width_byte, options)
+        blocks += [block] * max(1, options.copies)
+    return b"".join(blocks)
 
 
 def looks_like_ptouch(*names: str) -> bool:
