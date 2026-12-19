@@ -98,6 +98,29 @@ def test_options() -> None:
     assert job[55] == 6
 
 
+def _lines_in(job: bytes) -> int:
+    info = job.index(b"\x1biz")
+    return int.from_bytes(job[info + 7 : info + 11], "little")
+
+
+def test_feed_margin_is_part_of_the_label() -> None:
+    # A 1" label (180 columns) with blank edges prints as 1" of tape: the 14-line feed before and
+    # after comes out of its blank ends, as Brother's driver does.
+    w = 180
+    rb = (w + 7) // 8
+    data = bytearray(rb * 128)
+    for y in range(128):
+        for x in range(30, 150):
+            data[y * rb + x // 8] |= 0x80 >> (x % 8)
+    job = build_job([Bitmap(w, 128, bytes(data))], 24, Options())
+    assert _lines_in(job) == 180 - 2 * 14
+    # In high resolution the feed is 28 lines of the 360 a 1" label has.
+    job = build_job([_solid(2 * w, 128)], 24, Options(high_res=True))
+    assert _lines_in(job) == 360  # printing right to the edges: nothing is trimmed
+    blank_ends = Bitmap(2 * w, 128, bytes(len(_solid(2 * w, 128).data)))
+    assert _lines_in(build_job([blank_ends], 24, Options(high_res=True))) == 360 - 2 * 28
+
+
 def test_rejects_unknown_tape() -> None:
     with pytest.raises(ptouch.PtouchError):
         build_job([_solid(1, 1)], 36, Options())

@@ -114,6 +114,23 @@ def _block_header(length: int, width_byte: int, *, high_res: bool) -> bytes:
     return bytes(header)
 
 
+def _trim_feed(lines: list[bytes], margin: int) -> list[bytes]:
+    """Drop up to `margin` blank raster lines from each end of a label.
+
+    The printer feeds `margin` lines of blank tape before and after every label, and Brother's
+    driver counts that feed as part of the label's length, so a 1" label is 1" of tape. Doing the
+    same keeps labels at their designed length; printing within the margin only makes it longer.
+    """
+    blank = bytes(LINE_BYTES)
+    start = 0
+    while start < min(margin, len(lines)) and lines[start] == blank:
+        start += 1
+    end = len(lines)
+    while end > start and len(lines) - end < margin and lines[end - 1] == blank:
+        end -= 1
+    return lines[start:end] or lines[:1]
+
+
 def _label_block(lines: list[bytes], width_byte: int, options: Options) -> bytes:
     various = (0x40 if options.auto_cut else 0) | (0x80 if options.mirror else 0)
     advanced = (
@@ -122,6 +139,7 @@ def _label_block(lines: list[bytes], width_byte: int, options: Options) -> bytes
         | (0x40 if options.high_res else 0)
     )
     margin = MARGIN_DOTS * (2 if options.high_res else 1)
+    lines = _trim_feed(lines, margin)
     # Print information: valid flags (0x04 width, 0x80 recover; + 0x02 media in high
     # resolution, media 0x09), width, length (0 = continuous), raster line count, first page.
     info = bytes([0x86, 0x09] if options.high_res else [0x84, 0x00]) + bytes([width_byte, 0x00])
