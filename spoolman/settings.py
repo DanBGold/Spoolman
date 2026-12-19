@@ -81,6 +81,11 @@ register_setting("label_print_queue", SettingType.ARRAY, json.dumps([]))
 # again in its print dialog next time.
 register_setting("ptouch_print_options", SettingType.OBJECT, json.dumps({}))
 
+# The 3D printers (Utilities > 3D printers): each has an id, a name, brand and model, and the
+# location it stands at, as the values of the first two location extra fields (room = printer type,
+# rack = printer number). Used to send filament details to a printer when a spool moves there.
+register_setting("printers_3d", SettingType.ARRAY, json.dumps([]))
+
 register_setting("extra_fields_vendor", SettingType.ARRAY, json.dumps([]))
 register_setting("extra_fields_filament", SettingType.ARRAY, json.dumps([]))
 register_setting("extra_fields_spool", SettingType.ARRAY, json.dumps([]))

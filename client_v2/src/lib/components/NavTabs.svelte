@@ -21,7 +21,8 @@
 	// The Utilities menu (after Settings): a button that opens a list of tools, each
 	// on its own page under /utilities.
 	const utilities = [
-		{ href: '/utilities/location-labels', label: m['utilities.locationLabels.title'] }
+		{ href: '/utilities/location-labels', label: m['utilities.locationLabels.title'] },
+		{ href: '/utilities/printers', label: m['utilities.printers3d.title'] }
 	] satisfies { href: Pathname; label: () => string }[];
 
 	// The deploy base path, without its trailing slash (resolve('/') === `${base}/`).

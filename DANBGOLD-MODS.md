@@ -112,6 +112,15 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   character, after a confirmation. Otherwise the change is refused, naming the values that don't
   fit. There is no way back to Integer. On the Pi, Rack, Shelf and Container were converted.
 
+### 3D printers (Utilities)
+Utilities > 3D printers lists the 3D printers with a name, brand and model, and adds, edits and
+deletes them. Each printer stands at a location made of the first two location extra fields:
+Room/Printer holds the printer type and Rack/Unit its number among printers of that type. The
+number is filled in as the lowest free one, so the only printer of a type is 1, and two printers
+can't share a type and number. Choosing "New type..." adds a type to the Room/Printer choices. The
+list is kept in the `printers_3d` setting (id, name, brand, model, room, rack), ready for sending
+filament details to a printer when a spool moves to its location.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.
