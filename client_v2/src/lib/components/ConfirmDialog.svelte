@@ -19,11 +19,25 @@
 		confirmLabel?: string;
 		onconfirm?: () => void;
 		onclose: () => void;
+		/** Label for the button that closes without confirming (default Cancel). */
+		cancelLabel?: string;
+		/** Look of the confirm button: danger for destructive actions (the default). */
+		confirmVariant?: 'primary' | 'danger';
 		/** Disables the buttons while the request is in flight. */
 		busy?: boolean;
 	}
 
-	let { open, title, lines, confirmLabel, onconfirm, onclose, busy = false }: Props = $props();
+	let {
+		open,
+		title,
+		lines,
+		confirmLabel,
+		onconfirm,
+		onclose,
+		busy = false,
+		cancelLabel,
+		confirmVariant = 'danger'
+	}: Props = $props();
 
 	let dialog = $state<HTMLDivElement | null>(null);
 	// Captured before the dialog takes focus and restored when it closes, so
@@ -76,8 +90,10 @@
 			</div>
 			<div class="foot">
 				{#if onconfirm}
-					<Button variant="outline" disabled={busy} onclick={close}>{m['buttons.cancel']()}</Button>
-					<Button variant="danger" disabled={busy} onclick={onconfirm}>
+					<Button variant="outline" disabled={busy} onclick={close}
+						>{cancelLabel ?? m['buttons.cancel']()}</Button
+					>
+					<Button variant={confirmVariant} disabled={busy} onclick={onconfirm}>
 						{confirmLabel ?? m['buttons.delete']()}
 					</Button>
 				{:else}

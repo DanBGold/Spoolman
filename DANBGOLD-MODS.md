@@ -44,6 +44,11 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   endpoint's maximum `limit` is raised from 100 to 1000.
 - Title capitalised to "Label Designer".
 - Warns before discarding unsaved changes, except when only **Skip Items** changed.
+- **"Did the labels print OK?"** after printing (browser, server printer or P-touch). Yes clears the
+  labels waiting to be printed (the ticked spools, which also leave the "needs a new label" list, or
+  the filaments or location) and, on a sheet, sets Skip Items to (skip + labels printed) modulo
+  labels per page, so the next print carries on where this one stopped. No closes the dialog and
+  changes nothing. File export doesn't ask.
 
 ### Location labels and scanning a spool into a location
 - A **Utilities** menu after Settings, with **Location labels** (`/utilities/location-labels`):

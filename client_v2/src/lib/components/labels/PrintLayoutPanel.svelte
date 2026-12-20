@@ -31,6 +31,7 @@
 	import { printQueue } from '$lib/stores/printQueue.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
 	import PtouchPrintDialog from './PtouchPrintDialog.svelte';
+	import ConfirmDialog from '$components/ConfirmDialog.svelte';
 	import {
 		DEFAULT_PTOUCH_OPTIONS,
 		loadPtouchOptions,
@@ -412,6 +413,26 @@
 
 	const grid = $derived(sheetGrid(layout, design.label));
 
+	// After a print, ask whether it came out right. Yes clears what was printed
+	// (the ticked spools or filaments, or the location) and, on a label sheet, moves
+	// Skip Items past the cells just used so the next print continues on the same
+	// sheet. No just closes, leaving everything as it was to print again.
+	let printCheck = $state<{ job: LabelBinding[]; count: number } | null>(null);
+	function askPrintedOk(job: LabelBinding[], count: number) {
+		printCheck = { job, count };
+	}
+	function confirmPrinted() {
+		if (!printCheck) return;
+		const { job, count } = printCheck;
+		printCheck = null;
+		printed(job);
+		if (kind === 'location') locValues = {};
+		else if (kind === 'filament') clearAllF();
+		else clearAll();
+		if (layout.mode === 'sheet' && grid.perPage > 0)
+			layout.skip = (Math.max(0, layout.skip) + count) % grid.perPage;
+	}
+
 	// Preview width: PREVIEW_W at most, less if the column is narrower than that.
 	const PREVIEW_W = 260;
 	let previewW = $state(0);
@@ -423,7 +444,7 @@
 		try {
 			const job = bindings;
 			await printLabels({ design, bindings: job, layout, baseUrl: settings.baseUrl });
-			printed(job);
+			askPrintedOk(job, job.length * Math.max(1, layout.copies));
 		} catch (e) {
 			console.error('Print failed', e);
 		} finally {
@@ -474,7 +495,7 @@
 				special_tape: options.specialTape,
 				mirror: options.mirror
 			});
-			if (ok) printed(job);
+			if (ok) askPrintedOk(job, job.length * options.copies);
 		} catch (e) {
 			console.error('P-touch print failed', e);
 		} finally {
@@ -498,7 +519,7 @@
 			const ok = await serverPrinter.print(html, `Spoolman labels (${count})`, printer, {
 				firstPageFirst: layout.mode === 'sheet'
 			});
-			if (ok) printed(job);
+			if (ok) askPrintedOk(job, count);
 		} catch (e) {
 			console.error('Server print failed', e);
 		} finally {
@@ -999,6 +1020,21 @@
 	initial={ptouchInitial}
 	onprint={(o) => ptouchPrinter && void doPtouchPrint(ptouchPrinter, o)}
 	oncancel={() => (ptouchPrinter = null)}
+/>
+
+<ConfirmDialog
+	open={printCheck !== null}
+	title={m['labels.printedOk.title']()}
+	lines={[
+		layout.mode === 'sheet'
+			? m['labels.printedOk.bodySheet']({ count: printCheck?.count ?? 0 })
+			: m['labels.printedOk.body']()
+	]}
+	confirmLabel={m['labels.printedOk.yes']()}
+	cancelLabel={m['labels.printedOk.no']()}
+	confirmVariant="primary"
+	onconfirm={confirmPrinted}
+	onclose={() => (printCheck = null)}
 />
 
 <style>
