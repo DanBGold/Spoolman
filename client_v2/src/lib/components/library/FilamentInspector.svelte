@@ -93,6 +93,18 @@
 	// Aggregate remaining weight across the currently-listed spools, so the header
 	// answers "how much of this filament do I actually have?" (#572, #347, #265).
 	// Follows the same `spools` list, so it respects the showArchived toggle for free.
+	// The spool's "Spool Type" extra field (Fixed, Refill, ...), shown in each row.
+	// Extra values are stored as JSON text; anything but a plain string is skipped.
+	function spoolType(s: Spool): string {
+		const raw = s.extra?.spool_type;
+		if (!raw) return '';
+		try {
+			const v: unknown = JSON.parse(raw);
+			return typeof v === 'string' ? v : '';
+		} catch {
+			return '';
+		}
+	}
 	let totalRemaining = $derived(spools.reduce((sum, s) => sum + (s.remaining ?? 0), 0));
 	$effect(() => {
 		const id = filamentId;
@@ -319,6 +331,7 @@
 			>
 				<span class="id mono">#{s.id}</span>
 				<span class="state">{s.archived ? m['spool.fields.archived']() : usageLabel(s)}</span>
+				{#if spoolType(s)}<span class="stype">{spoolType(s)}</span>{/if}
 				<span class="barwrap">
 					<ProgressBar
 						value={pct(s.remaining, s.initial)}
@@ -582,6 +595,14 @@
 	.state {
 		color: var(--text-2);
 		flex: none;
+	}
+	.stype {
+		color: var(--text-dim);
+		flex: none;
+		padding: 1px 6px;
+		border: 1px solid var(--border-soft);
+		border-radius: var(--radius-sm);
+		font-size: 11px;
 	}
 	.barwrap {
 		flex: 1;

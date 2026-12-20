@@ -140,6 +140,10 @@ it in, and the used weight and gauge follow (used = full weight - remaining). It
 other fields, as `remaining_weight` on PATCH /spool/{id}. Remaining rather than used, because what
 is left can be measured while the amount on a new spool is never exact.
 
+### Spool type in the filament's spool list
+Each spool row in the filament panel shows the spool's **Spool Type** extra field (key `spool_type`,
+e.g. Fixed, Refill, Refill w/spool) as a small tag after its usage. Spools without one show no tag.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.
