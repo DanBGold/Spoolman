@@ -114,7 +114,9 @@ function applyFilters(params: QueryParams, filters: Record<string, string[]>) {
 		}
 		const key = filterParam(prop);
 		if (!key) continue;
-		const encode = UNQUOTED_FILTERS.has(prop) ? (v: string) => v : quote;
+		// An extra field's empty value stays unquoted too: that is how the API spells "unset".
+		const unquoted = (v: string) => UNQUOTED_FILTERS.has(prop) || (v === '' && prop.includes('extra.'));
+		const encode = (v: string) => (unquoted(v) ? v : quote(v));
 		params[key] = values.map(encode).join(',');
 	}
 }
@@ -557,8 +559,8 @@ class HttpSpoolSource {
 	 * with its `locations` setting (#1261).
 	 */
 	async locationChoices(): Promise<string[]> {
-		const [inUse, layout] = await Promise.all([this.locations(), loadLayout().catch(() => null)]);
-		return [...new Set([...inUse, ...(layout?.groups.location ?? [])])].filter(Boolean).sort();
+		const [inUse, saved] = await Promise.all([this.locations(), loadLayout().catch(() => null)]);
+		return [...new Set([...inUse, ...(saved?.layout.groups.location ?? [])])].filter(Boolean).sort();
 	}
 	/**
 	 * Replace one value of one spool field wherever it occurs, in a single request. Works for

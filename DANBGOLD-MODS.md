@@ -149,6 +149,15 @@ is left can be measured while the amount on a new spool is never exact.
 Each spool row in the filament panel shows the spool's **Spool Type** extra field (key `spool_type`,
 e.g. Fixed, Refill, Refill w/spool) as a small tag after its usage. Spools without one show no tag.
 
+### Dashboard: stored spools, spools on printers, or all
+- The dashboard has an **All / Stored / On printers** choice. A spool is on a printer when its
+  Room/Printer is the type of a printer under Utilities > 3D printers; every other spool is
+  stored, unassigned ones included. The choice is in the URL (`show=`) and remembered per browser.
+- Cards with none of the spools shown are left out, but grouped by Room/Printer every printer (or
+  storage room) keeps its card. Renaming, adding and deleting groups needs **All**.
+- Grouped by Room/Printer, each spool on a printer shows its **CFS and Slot** ("Spool holder" for
+  CFS 0), and its unit number when there are several printers of that type.
+
 ## Fixes
 - **Updates show up immediately**: HTML pages are now sent with `Cache-Control: no-cache`, so
   browsers stop showing the previous version after an update.

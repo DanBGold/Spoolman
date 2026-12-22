@@ -1,4 +1,5 @@
 import { getSettings, setSetting, parseSetting } from '$lib/api/settings';
+import { PRINTERS_3D_SETTING, parsePrinters, type Printer3d } from '$lib/printers3d';
 
 // The dashboard's saved layout: which cards a field's board shows, in what order, and
 // the order of the spools inside each card. Both are stored per grouped-by field, so
@@ -16,7 +17,10 @@ export interface DashboardLayout {
 /** The field key whose layout the pre-dashboard location board's settings describe. */
 const SEEDED_FIELD = 'location';
 
-export async function loadLayout(signal?: AbortSignal): Promise<DashboardLayout> {
+/** The saved layout, and the 3D printers, which live in the same settings response. */
+export async function loadLayout(
+	signal?: AbortSignal
+): Promise<{ layout: DashboardLayout; printers: Printer3d[] }> {
 	const s = await getSettings(signal);
 	const groups = parseSetting<Record<string, string[]>>(s.dashboard_groups, {});
 	const spoolOrders = parseSetting<Record<string, Record<string, number[]>>>(s.dashboard_spoolorders, {});
@@ -34,7 +38,10 @@ export async function loadLayout(signal?: AbortSignal): Promise<DashboardLayout>
 		if (Object.keys(seed).length) spoolOrders[SEEDED_FIELD] = seed;
 	}
 
-	return { groups, spoolOrders };
+	return {
+		layout: { groups, spoolOrders },
+		printers: parsePrinters(parseSetting<unknown>(s[PRINTERS_3D_SETTING], []))
+	};
 }
 
 export function saveGroups(groups: DashboardLayout['groups']): void {

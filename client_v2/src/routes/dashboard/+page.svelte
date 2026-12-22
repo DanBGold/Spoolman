@@ -19,7 +19,17 @@
 	import * as m from '$lib/paraglide/messages';
 	import { dashboardFields, DEFAULT_FIELD_KEY, type DashboardField } from '$lib/dashboard/fields';
 	import { loadLayout, saveGroups, saveSpoolOrders, type DashboardLayout } from '$lib/dashboard/layout';
-	import { fieldKeyFromUrl, gotoField, rememberFieldKey, rememberedFieldKey } from '$lib/dashboard/params';
+	import {
+		fieldKeyFromUrl,
+		gotoView,
+		rememberFieldKey,
+		rememberShow,
+		rememberedFieldKey,
+		rememberedShow,
+		showFromUrl
+	} from '$lib/dashboard/params';
+	import { SHOW_MODES, mergeOrder, printerPlaces, type ShowMode } from '$lib/dashboard/show';
+	import type { Printer3d } from '$lib/printers3d';
 	import { page } from '$app/state';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
 	import { flushSync } from 'svelte';
@@ -74,6 +84,7 @@
 	// Read once, at init: it is only the fallback for a URL that names no view, and re-reading
 	// it later would fight the address bar.
 	const remembered = rememberedFieldKey();
+	const rememberedMode = rememberedShow();
 
 	$effect(() => {
 		fields.ensure('spool');
@@ -87,24 +98,52 @@
 	// custom field that has since been deleted).
 	let field = $derived<DashboardField>(available.find((f) => f.key === selectedKey) ?? available[0]);
 
+	// Which spools are shown: all, the stored ones or the ones on a 3D printer. Without printers
+	// to tell them apart (`places` is null) there is no choice, and everything shows.
+	let printers = $state<Printer3d[]>([]);
+	let places = $derived(printerPlaces(printers, fields.get('spool')));
+	let urlShow = $derived(showFromUrl(page.url.searchParams));
+	let show = $derived<ShowMode>(places ? (urlShow ?? rememberedMode ?? 'all') : 'all');
+	let filters = $derived(places?.filtersFor(show) ?? {});
+	/** Cards are grouped by printer (the first location field). */
+	let byPrinter = $derived(places !== null && field.key === places.roomField);
+
+	const SHOW_LABELS: Record<ShowMode, () => string> = {
+		all: m['dashboard.show.all'],
+		stored: m['dashboard.show.stored'],
+		printer: m['dashboard.show.printer']
+	};
+
 	// Put the resolved view in the address bar so every board is bookmarkable, including one
 	// arrived at from the remembered view or from a bookmark naming a field that's gone. Only
 	// once the field list is complete — resolving against a half-loaded list would canonicalise
 	// to the wrong board and lose the remembered one.
 	$effect(() => {
-		if (!fieldsReady) return;
-		if (urlKey !== field.key) gotoField(field.key, true);
+		if (!fieldsReady || !layoutLoaded) return;
+		if (urlKey !== field.key || (places && urlShow !== show)) gotoView(field.key, places && show, true);
 	});
 
 	// Remember whatever board is actually on screen, however it was reached.
 	$effect(() => {
 		if (fieldsReady) rememberFieldKey(field.key);
+		if (fieldsReady && places) rememberShow(show);
 	});
 
 	function selectField(next: DashboardField) {
 		menuOpen = false;
 		if (next.key === field.key) return;
-		gotoField(next.key);
+		gotoView(next.key, places && show);
+	}
+
+	function selectShow(next: ShowMode) {
+		if (next !== show) gotoView(field.key, next);
+	}
+
+	/** Where a spool sits in its printer, e.g. "CFS 2 · Slot B". */
+	function slotLabel(cfs: string, slot: string): string {
+		if (cfs === '0') return m['dashboard.slot.holder']();
+		const parts = [cfs && m['dashboard.slot.cfs']({ cfs }), slot && m['dashboard.slot.slot']({ slot })];
+		return parts.filter(Boolean).join(' · ') || m['dashboard.noSlot']();
 	}
 
 	// --- saved layout -------------------------------------------------------
@@ -178,7 +217,7 @@
 			const groups = await allPages(GROUP_PAGE, (offset) =>
 				spoolSource.listGroups({
 					field: fieldKey,
-					filters: {},
+					filters,
 					sort: [{ field: 'group.title', dir: 'asc' }],
 					limit: GROUP_PAGE,
 					offset,
@@ -260,7 +299,7 @@
 		}
 		try {
 			const page = await spoolSource.listSpools({
-				filters: {},
+				filters,
 				sort: [{ field: 'id', dir: 'asc' }],
 				groupScope: scope,
 				limit: PAGE,
@@ -319,7 +358,7 @@
 		const abort = new AbortController();
 		(async () => {
 			try {
-				layout = await loadLayout(abort.signal);
+				({ layout, printers } = await loadLayout(abort.signal));
 			} catch (e) {
 				if (isAbortError(e, abort.signal)) return;
 				console.error('Failed to load dashboard layout', e);
@@ -349,8 +388,10 @@
 
 		const id = Number(event.id);
 		const spool = event.type !== 'deleted' && event.payload ? mapSpool(event.payload) : null;
-		// Archived spools are not shown here, so they leave their card like a deletion.
-		const newKey = spool && !spool.archived ? field.valueOf(spool) : null;
+		// Archived spools are not shown here, so they leave their card like a deletion, and so
+		// does one that moved out of the spools being shown (from a printer to a shelf, say).
+		const shown = spool && !spool.archived && (places?.matches(spool, show) ?? true);
+		const newKey = shown ? field.valueOf(spool) : null;
 
 		for (const [key, b] of Object.entries(buckets)) {
 			const i = b.spools.findIndex((s) => s.id === id);
@@ -373,14 +414,16 @@
 		scheduleCountRefresh(field.key);
 	}
 
-	// Everything below is scoped to one view mode: switching fields throws the loaded pages
-	// away (they are grouped by the old field) and starts over.
+	// Everything below is scoped to one view mode: switching fields, or which spools are shown,
+	// throws the loaded pages away and starts over. It waits for the settings, which say which
+	// locations are printers.
 	//
 	// Only spool events matter. Every groupable field is owned by the spool, so a spool event
 	// is the complete signal for anything that could move a card's contents.
 	$effect(() => {
 		const fieldKey = field.key;
-		if (!fieldsReady) return;
+		void show;
+		if (!fieldsReady || !layoutLoaded) return;
 
 		buckets = {};
 		groupsLoaded = false;
@@ -409,7 +452,12 @@
 		for (const choice of field.choices ?? []) if (!all.includes(choice)) all.push(choice);
 		if (present.has(UNASSIGNED) && !all.includes(UNASSIGNED)) all.unshift(UNASSIGNED);
 		for (const key of present) if (key !== UNASSIGNED && !all.includes(key)) all.push(key);
-		return all.filter((key) => key !== UNASSIGNED || present.has(UNASSIGNED));
+		// With only some spools shown, cards holding none of them are left out, except that the
+		// board by printer keeps every printer (or storage room) as a place to drag a spool to.
+		const keep = byPrinter && show !== 'all' ? places!.roomsFor(show) : [];
+		return all.filter(
+			(key) => present.has(key) || (key !== UNASSIGNED && (show === 'all' || keep.includes(key)))
+		);
 	}
 
 	// Sort a group's LOADED spools by its saved custom order; any spool not in the order keeps
@@ -454,6 +502,8 @@
 		if (!layoutLoaded || !groupsLoaded || dragging) return;
 		const desired = buildCards();
 		cards = desired;
+		// A partial view must not overwrite the saved order with only the cards it shows.
+		if (show !== 'all') return;
 		const keys = desired.map((c) => c.key);
 		if (JSON.stringify(keys) !== JSON.stringify(groupOrder)) saveOrder(keys);
 	});
@@ -478,7 +528,8 @@
 		cards = e.detail.items;
 		dragging = false;
 		cardsDragDisabled = true;
-		saveOrder(cards.map((c) => c.key));
+		const keys = cards.map((c) => c.key);
+		saveOrder(show === 'all' ? keys : mergeOrder(groupOrder, keys));
 	}
 
 	function spoolConsider(idx: number, e: CustomEvent<DndEvent<Spool>>) {
@@ -548,10 +599,11 @@
 	/**
 	 * Whether this card's name can be edited here. "Unassigned" isn't a value, so there is
 	 * nothing to rename; a fixed choice belongs to the field's definition and has to be renamed
-	 * there. Everything else is fair game — the backend moves a whole group in one request.
+	 * there. Everything else is fair game — the backend moves a whole group in one request,
+	 * which is also why it takes the view of all spools: it would rename hidden ones too.
 	 */
 	function canRename(card: Card): boolean {
-		return !field.readOnly && card.key !== UNASSIGNED && !field.choices?.includes(card.key);
+		return show === 'all' && !field.readOnly && card.key !== UNASSIGNED && !field.choices?.includes(card.key);
 	}
 
 	function startEdit(card: Card) {
@@ -664,10 +716,23 @@
 			{/if}
 		</div>
 
+		{#if places}
+			<div class="show" role="group" aria-label={m['dashboard.show.label']()}>
+				{#each SHOW_MODES as mode (mode)}
+					<button
+						class="show-btn"
+						class:active={mode === show}
+						aria-pressed={mode === show}
+						onclick={() => selectShow(mode)}>{SHOW_LABELS[mode]()}</button
+					>
+				{/each}
+			</div>
+		{/if}
+
 		{#if !isEmpty && !field.readOnly}
 			<span class="hint">{m['dashboard.dragHint']({ field: field.label })}</span>
 		{/if}
-		{#if !field.choices && !field.readOnly}
+		{#if !field.choices && !field.readOnly && show === 'all'}
 			<button class="add" onclick={addGroup}><Plus size={14} /> {m['dashboard.newGroup']()}</button>
 		{/if}
 	</div>
@@ -729,7 +794,7 @@
 						</span>
 					{/if}
 					<span class="card-meta">{m['dashboard.spoolCount']({ count: card.total })}</span>
-					{#if card.key !== UNASSIGNED && card.total === 0 && !field.choices && editingKey !== card.key}
+					{#if card.key !== UNASSIGNED && card.total === 0 && !field.choices && show === 'all' && editingKey !== card.key}
 						<button
 							class="card-delete"
 							aria-label={m['dashboard.deleteGroup']()}
@@ -761,6 +826,7 @@
 						{#each card.spools as s (s.id)}
 							{@const f = inventory.filamentById(s.filamentId)!}
 							{@const v = inventory.vendorOf(f)}
+							{@const place = byPrinter ? places?.slotOf(s) : null}
 							<!-- A real link to the spool's inspector (open-in-new-tab, copy-link), but also
 							     a svelte-dnd-action drag item. `draggable=false` keeps the browser's native
 							     link drag from fighting the pointer-based dnd; a genuine drag never fires a
@@ -789,6 +855,14 @@
 											: ''}
 									</div>
 								</div>
+								{#if place}
+									<div class="chip-slot">
+										<span>{slotLabel(place.cfs, place.slot)}</span>
+										{#if place.unit}
+											<span class="chip-unit">{m['dashboard.slot.unit']({ unit: place.unit })}</span>
+										{/if}
+									</div>
+								{/if}
 							</a>
 						{/each}
 					</div>
@@ -804,7 +878,13 @@
 	</div>
 
 	{#if isEmpty}
-		<p class="no-groups">{m['dashboard.emptyHelp']()}</p>
+		<p class="no-groups">
+			{show === 'printer'
+				? m['dashboard.noneOnPrinters']()
+				: show === 'stored'
+					? m['dashboard.noneStored']()
+					: m['dashboard.emptyHelp']()}
+		</p>
 	{/if}
 </div>
 
@@ -848,6 +928,32 @@
 		border-radius: var(--radius);
 		background: var(--accent-wash);
 		font-family: inherit;
+	}
+	.show {
+		display: flex;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius);
+		overflow: hidden;
+	}
+	.show-btn {
+		padding: 4px 10px;
+		border: none;
+		background: none;
+		color: var(--text-2);
+		font-family: inherit;
+		font-size: 12px;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.show-btn:hover {
+		background: var(--surface-raised);
+	}
+	.show-btn.active {
+		background: var(--accent-fill);
+		color: #fff;
+	}
+	.show-btn:focus-visible {
+		outline-offset: -2px;
 	}
 	.menu {
 		position: absolute;
@@ -1099,6 +1205,24 @@
 		flex-direction: column;
 		gap: 1px;
 		min-width: 0;
+	}
+	/* Where the spool sits in its printer; never squeezed, the name beside it is cut instead. */
+	.chip-slot {
+		flex: none;
+		margin-left: auto;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 1px;
+		font-size: 11.5px;
+		font-weight: 600;
+		color: var(--accent-soft);
+		white-space: nowrap;
+	}
+	.chip-unit {
+		font-size: 10.5px;
+		font-weight: 400;
+		color: var(--text-dim);
 	}
 	.chip-title {
 		font-size: 12px;
