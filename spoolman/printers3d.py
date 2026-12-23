@@ -16,8 +16,8 @@ CFS, such as the K2 Plus) is talked to in two ways:
   WebSocket on port 9999, the way Creality Print does it (``modifyMaterial``). Slots holding a
   spool with an RFID tag are left alone: the printer takes those details from the tag. Writes
   wait while the printer prints.
-* When a spool leaves a slot (moved, archived or deleted) and no other spool is there, the slot's
-  material is written blank, which is how the printer shows a slot nothing is known about.
+* When a spool leaves the spool holder (moved, archived or deleted) and no other spool is there,
+  the holder's material is written blank. CFS slots are not: the CFS senses that a slot is empty.
 * Every few seconds the printer's Moonraker (port 7125) is asked which slot feeds the nozzle and
   how much filament the current print has used; the difference since the last look is taken
   off the spool at that slot.
@@ -591,18 +591,22 @@ async def clear_slot(ref: SlotRef) -> None:
 
 
 async def update_slot(ref: SlotRef, preferred: int | None = None) -> None:
-    """Make a slot match the spool that is there now, or empty it when none is.
+    """Make a slot match the spool that is there now.
 
-    `preferred` is the spool that was just moved in; it wins if several are there.
+    With none there, the spool holder is emptied; a CFS slot is left alone, as the CFS senses that
+    it is empty. `preferred` is the spool that was just moved in; it wins if several are there.
     """
     st = status(ref.printer.id)
+    async with _session() as db:
+        ids = await spools_at(db, ref, await location_keys(db))
+    if not ids and ref.box != 0:
+        st.pending.pop((ref.box, ref.slot), None)
+        return
     if st.state in BUSY_STATES:
         st.pending[(ref.box, ref.slot)] = preferred
         what = f"the {ref.label()}" + (f" with spool #{preferred}" if preferred is not None else "")
         _event(ref.printer, f"Waiting for the print to finish before updating {what}.")
         return
-    async with _session() as db:
-        ids = await spools_at(db, ref, await location_keys(db))
     if not ids:
         await clear_slot(ref)
     else:

@@ -137,9 +137,9 @@ Shelf/CFS is the CFS box (1-4, or 0 for the spool holder) and Container/Slot the
   name, colour and nozzle range (extruder temperature -30/+20, or by material) over the printer's
   port 9999 WebSocket (`modifyMaterial`, as Creality Print does). RFID-tagged slots are left to
   the tag. Writes wait while the printer prints. "Send now" on the page writes every slot again.
-- When a spool leaves a slot (moved, archived or deleted) the slot is written blank, unless another
-  spool is there. The printer has no command for this, so the blank values are read back to check.
-  A slot with an RFID-tagged spool is left alone: the printer empties it when the spool comes out.
+- When a spool leaves a CFS slot nothing is sent: the CFS senses that the slot is empty. When one
+  leaves the spool holder (moved, archived or deleted) and no other spool is there, the holder is
+  written blank. The printer has no command for this, so the blank values are read back to check.
 - Every 5 s Spoolman reads Moonraker (port 7125) `box` and `print_stats`: the slot feeding the
   nozzle and the print's filament used; the difference is taken off the spool at that slot. Don't
   also turn on Moonraker's own [spoolman] section, or use is counted twice.

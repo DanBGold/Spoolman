@@ -316,26 +316,42 @@ def slot_world(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
 
 
 @pytest.mark.asyncio
-async def test_leaving_a_slot_empties_it(slot_world: SimpleNamespace) -> None:
+async def test_leaving_a_cfs_slot_sends_nothing(slot_world: SimpleNamespace) -> None:
     w = slot_world
     slot_a, slot_b = _extra("K2 Plus", "1", "2", "A"), _extra("K2 Plus", "1", "2", "B")
     shelf = _extra("A", "1", "1", "1")
     await w.move(1, slot_a)
     assert w.log == [(2, 0, 1)]
     w.log.clear()
-    await w.move(1, slot_b)  # slot to slot: the old one empties, the new one fills
-    assert sorted(w.log, key=lambda x: x[1]) == [(2, 0, None), (2, 1, 1)]
+    await w.move(1, slot_b)  # slot to slot: only the new one is written
+    assert w.log == [(2, 1, 1)]
     w.log.clear()
-    await w.move(1, shelf)
-    assert w.log == [(2, 1, None)]
-    w.log.clear()
-    await w.move(1, shelf)  # nothing changed
+    await w.move(1, shelf)  # the CFS senses the empty slot itself
     assert w.log == []
     for gone in ({"archived": True}, {"deleted": True}):
         await w.move(1, slot_a)
         w.log.clear()
         await w.move(1, slot_a, **gone)
-        assert w.log == [(2, 0, None)]
+        assert w.log == []
+
+
+@pytest.mark.asyncio
+async def test_leaving_the_spool_holder_empties_it(slot_world: SimpleNamespace) -> None:
+    w = slot_world
+    holder, shelf = _extra("K2 Plus", "1", "0"), _extra("A", "1", "1", "1")
+    await w.move(1, holder)
+    assert w.log == [(0, 0, 1)]
+    w.log.clear()
+    await w.move(1, shelf)
+    assert w.log == [(0, 0, None)]
+    w.log.clear()
+    await w.move(1, shelf)  # nothing changed
+    assert w.log == []
+    for gone in ({"archived": True}, {"deleted": True}):
+        await w.move(1, holder)
+        w.log.clear()
+        await w.move(1, holder, **gone)
+        assert w.log == [(0, 0, None)]
 
 
 @pytest.mark.asyncio
@@ -365,10 +381,15 @@ async def test_passing_through_an_occupied_slot_keeps_it(slot_world: SimpleNames
 @pytest.mark.asyncio
 async def test_emptying_waits_while_printing(slot_world: SimpleNamespace) -> None:
     w = slot_world
-    await w.move(1, _extra("K2 Plus", "1", "2", "B"))
+    await w.move(1, _extra("K2 Plus", "1", "0"))
     w.log.clear()
     st = printers3d.status(K2.id)
     st.state = "printing"
     await w.move(1, _extra("A", "1", "1", "1"))
     assert w.log == []
-    assert st.pending == {(2, 1): None}
+    assert st.pending == {(0, 0): None}
+    # A spool that waits for a CFS slot and is moved away again leaves nothing waiting.
+    await w.move(2, _extra("K2 Plus", "1", "2", "B"))
+    assert st.pending == {(0, 0): None, (2, 1): 2}
+    await w.move(2, _extra("A", "1", "1", "1"))
+    assert st.pending == {(0, 0): None}
