@@ -13,6 +13,7 @@
 	import ScanQrCode from '@lucide/svelte/icons/scan-qr-code';
 	import QrScannerModal from '../QrScannerModal.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
+	import { slotGuard } from '$lib/stores/slotGuard.svelte';
 	import { printQueue } from '$lib/stores/printQueue.svelte';
 	import { LocationPartError, locationPatch, parseLocationCode } from '$lib/labels/location';
 	import Archive from '@lucide/svelte/icons/archive';
@@ -31,7 +32,7 @@
 	import VendorSection from './VendorSection.svelte';
 	import ChangeFilamentModal from './ChangeFilamentModal.svelte';
 	import OverrideMark from './OverrideMark.svelte';
-	import type { Filament, Spool } from '$lib/types';
+	import type { ExtraPatch, Filament, Spool } from '$lib/types';
 	import { inventory } from '$lib/stores/inventory.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
 	import * as params from '$lib/library/params';
@@ -231,11 +232,14 @@
 	}
 	// Optimistic flip, then persist. The list filters archived spools out by
 	// default, so unarchiving from here is the only way back once one is hidden.
-	function toggleArchived() {
+	async function toggleArchived() {
+		const id = spool.id;
 		const next = !spool.archived;
-		inventory.patchSpool(spool.id, { archived: next });
-		spoolSource.setSpoolArchived(spool.id, next).catch((e) => {
-			inventory.patchSpool(spool.id, { archived: !next });
+		// Back from the archive it returns to its location, which may be a slot taken since.
+		if (!next && !(await slotGuard.allow(id, {}))) return;
+		inventory.patchSpool(id, { archived: next });
+		spoolSource.setSpoolArchived(id, next).catch((e) => {
+			inventory.patchSpool(id, { archived: !next });
 			console.error('Archive toggle failed', e);
 		});
 	}
@@ -289,6 +293,44 @@
 	);
 	$effect(() => () => extraSaver.flush());
 
+	// A location is several fields, edited one at a time, and halfway through they can name a
+	// place the spool isn't going to (another printer slot, say). So they are saved together,
+	// once the focus leaves the location fields or after a pause.
+	const LOCATION_PAUSE_MS = 3000;
+	const locationSaver = makeExtraSaver(
+		() => spool.id,
+		(id, e) => inventory.patchSpool(id, { extra: e }),
+		(id, p) => void saveLocation(id, p),
+		() => spool.extra,
+		LOCATION_PAUSE_MS
+	);
+	$effect(() => () => locationSaver.flush());
+	const locationFieldNames = $derived(
+		new Set(
+			fields
+				.get('spool')
+				.filter((f) => f.location)
+				.map((f) => f.name)
+		)
+	);
+
+	async function saveLocation(id: number, extra: ExtraPatch) {
+		if (await slotGuard.allow(id, extra)) {
+			trackSave(spoolSource.saveSpool(id, { extra }));
+			return;
+		}
+		// Called off: show where the spool still is.
+		spoolSource.fetchSpool(id).catch((e) => console.error('Failed to reload the spool', e));
+	}
+	function changeExtra(key: string, json: string | undefined) {
+		const isLocation = fields.get('spool').some((f) => f.key === key && f.location);
+		(isLocation ? locationSaver : extraSaver).change(key, json);
+	}
+	function onExtraFocusOut(e: FocusEvent) {
+		const next = e.relatedTarget instanceof HTMLElement ? e.relatedTarget.getAttribute('aria-label') : null;
+		if (next === null || !locationFieldNames.has(next)) locationSaver.flush();
+	}
+
 	// --- scan a location label ------------------------------------------------
 	// Scanning a location label's QR moves the spool there (filling in the location
 	// fields when locations come from extra fields), then offers to mark the spool
@@ -325,6 +367,9 @@
 			return;
 		}
 		extraSaver.flush();
+		// The scan replaces whatever was being typed into the location fields.
+		locationSaver.cancel();
+		if ('extra' in patch && !(await slotGuard.allow(id, patch.extra))) return;
 		try {
 			await trackSave(spoolSource.saveSpool(id, patch));
 		} catch (e) {
@@ -372,6 +417,7 @@
 		// The pending edit belongs to a spool that is about to stop existing.
 		saver.cancel();
 		extraSaver.cancel();
+		locationSaver.cancel();
 		try {
 			await spoolSource.deleteSpool(spool.id);
 			toasts.success(m['inspector.delete.spoolDone']());
@@ -625,7 +671,9 @@
 				</Field>
 			</FieldGrid>
 
-			<ExtraFieldsSection entity="spool" extra={spool.extra} onchange={extraSaver.change} manage />
+			<div class="extra" onfocusout={onExtraFocusOut}>
+				<ExtraFieldsSection entity="spool" extra={spool.extra} onchange={changeExtra} manage />
+			</div>
 
 			<TagsSection kind="spool" id={spool.id} tags={spool.tags} />
 		</div>
@@ -712,6 +760,10 @@
 </div>
 
 <style>
+	/* Only there to notice the focus leaving; the section lays out as if it weren't. */
+	.extra {
+		display: contents;
+	}
 	.insp {
 		/* The two-column grid below needs to react to this panel's own width, not
 		   the viewport's — the library sidebar can leave it squeezed well before

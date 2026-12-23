@@ -2,6 +2,7 @@ import type { Extra, Spool } from '$lib/types';
 import type { GroupField } from '$lib/api/types';
 import { FieldType, type FieldDef } from '$lib/api/fields';
 import { spoolSource } from '$lib/api/spoolSource';
+import { slotGuard, SlotMoveCancelled } from '$lib/stores/slotGuard.svelte';
 import { inventory } from '$lib/stores/inventory.svelte';
 import * as m from '$lib/paraglide/messages';
 import { settings } from '$lib/stores/settings.svelte';
@@ -33,7 +34,10 @@ export interface DashboardField {
 	valueOf(spool: Spool): GroupKey;
 	/** The same spool with `value` applied, for the board's own copies. Pure — no request. */
 	withValue(spool: Spool, value: GroupKey): Spool;
-	/** Write `value` to the spool, updating the cache first. */
+	/**
+	 * Write `value` to the spool, updating the cache first. Rejects with SlotMoveCancelled
+	 * if that would put it in a taken printer slot and the user called it off.
+	 */
 	assign(spool: Spool, value: GroupKey): Promise<void>;
 	/**
 	 * Give every spool in `from` the value `to`, in one request. Uniform across fields, so a
@@ -101,6 +105,8 @@ function extraField(def: FieldDef): DashboardField {
 		},
 		withValue: (spool, value) => ({ ...spool, extra: applied(spool.extra, value) }),
 		async assign(spool, value) {
+			if (def.location && !(await slotGuard.allow(spool.id, { [def.key]: encode(value) })))
+				throw new SlotMoveCancelled();
 			inventory.patchSpool(spool.id, { extra: applied(spool.extra, value) });
 			await spoolSource.saveSpool(spool.id, { extra: { [def.key]: encode(value) } });
 		},

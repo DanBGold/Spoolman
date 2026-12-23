@@ -23,6 +23,9 @@
 		cancelLabel?: string;
 		/** Look of the confirm button: danger for destructive actions (the default). */
 		confirmVariant?: 'primary' | 'danger';
+		/** A second way to go ahead, shown between cancel and confirm. */
+		altLabel?: string;
+		onalt?: () => void;
 		/** Disables the buttons while the request is in flight. */
 		busy?: boolean;
 	}
@@ -36,7 +39,9 @@
 		onclose,
 		busy = false,
 		cancelLabel,
-		confirmVariant = 'danger'
+		confirmVariant = 'danger',
+		altLabel,
+		onalt
 	}: Props = $props();
 
 	let dialog = $state<HTMLDivElement | null>(null);
@@ -93,6 +98,9 @@
 					<Button variant="outline" disabled={busy} onclick={close}
 						>{cancelLabel ?? m['buttons.cancel']()}</Button
 					>
+					{#if onalt}
+						<Button variant="outline" disabled={busy} onclick={onalt}>{altLabel}</Button>
+					{/if}
 					<Button variant={confirmVariant} disabled={busy} onclick={onconfirm}>
 						{confirmLabel ?? m['buttons.delete']()}
 					</Button>

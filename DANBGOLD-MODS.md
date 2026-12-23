@@ -137,11 +137,22 @@ Shelf/CFS is the CFS box (1-4, or 0 for the spool holder) and Container/Slot the
   name, colour and nozzle range (extruder temperature -30/+20, or by material) over the printer's
   port 9999 WebSocket (`modifyMaterial`, as Creality Print does). RFID-tagged slots are left to
   the tag. Writes wait while the printer prints. "Send now" on the page writes every slot again.
+- When a spool leaves a slot (moved, archived or deleted) the slot is written blank, unless another
+  spool is there. The printer has no command for this, so the blank values are read back to check.
+  A slot with an RFID-tagged spool is left alone: the printer empties it when the spool comes out.
 - Every 5 s Spoolman reads Moonraker (port 7125) `box` and `print_stats`: the slot feeding the
   nozzle and the print's filament used; the difference is taken off the spool at that slot. Don't
   also turn on Moonraker's own [spoolman] section, or use is counted twice.
 - The page shows each printer's state and a Recent activity list (GET /api/v1/printer3d/status,
   POST /api/v1/printer3d/{id}/sync). Code: `spoolman/printers3d.py`.
+
+**One spool per printer slot.** Putting a spool in a slot that already has one (editing its location
+fields, scanning a location label, adding a spool, dragging on the dashboard, or unarchiving) asks
+first: cancel, clear the old spool's location, or clear it and archive that spool. It applies to
+every listed printer, connected or not, when the location names a slot (the fourth field, or 0 in
+the third for the spool holder). The spool panel saves the location fields together, when the focus
+leaves them or after 3 s, so passing through another slot while editing doesn't count
+(POST /api/v1/printer3d/occupants, `slotGuard.svelte.ts`).
 
 ### Editable remaining weight
 The spool panel has a **Remaining Weight** box below Spool Net Weight: weigh what is left and type

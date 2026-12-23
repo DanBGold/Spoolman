@@ -28,6 +28,30 @@ export interface Printer3dStatus {
 	events: Printer3dEvent[];
 }
 
+/** A spool already in a printer slot. */
+export interface Occupant {
+	id: number;
+	/** Manufacturer and filament name. */
+	name: string;
+	location: string;
+}
+
+export interface Occupants {
+	/** The printer the slot belongs to; empty when it isn't a printer slot. */
+	printer: string;
+	/** Keys of the extra fields that make up a location. */
+	location_fields: string[];
+	spools: Occupant[];
+}
+
+/** The other spools in the printer slot that `extra` would put a spool in (null: a new one). */
+export function findOccupants(
+	spoolId: number | null,
+	extra: Record<string, string | null>
+): Promise<Occupants> {
+	return postJson<Occupants>('/printer3d/occupants', { spool_id: spoolId, extra });
+}
+
 export function getPrinter3dStatus(signal?: AbortSignal): Promise<Printer3dStatus> {
 	return getJson<Printer3dStatus>('/printer3d/status', {}, signal);
 }

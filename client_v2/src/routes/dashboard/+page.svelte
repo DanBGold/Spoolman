@@ -17,6 +17,7 @@
 	import { extraFieldsHref } from '$lib/settings/params';
 	import { weightAuto } from '$lib/utils/format';
 	import * as m from '$lib/paraglide/messages';
+	import { SlotMoveCancelled } from '$lib/stores/slotGuard.svelte';
 	import { dashboardFields, DEFAULT_FIELD_KEY, type DashboardField } from '$lib/dashboard/fields';
 	import { loadLayout, saveGroups, saveSpoolOrders, type DashboardLayout } from '$lib/dashboard/layout';
 	import {
@@ -386,8 +387,11 @@
 		// Keep the shared cache fresh first: the chips read their filament from it.
 		inventory.ingest(event);
 
-		const id = Number(event.id);
-		const spool = event.type !== 'deleted' && event.payload ? mapSpool(event.payload) : null;
+		placeSpool(Number(event.id), event.type !== 'deleted' && event.payload ? mapSpool(event.payload) : null);
+	}
+
+	/** Put a spool in the card it belongs in, out of any other; null when it no longer exists. */
+	function placeSpool(id: number, spool: Spool | null) {
 		// Archived spools are not shown here, so they leave their card like a deletion, and so
 		// does one that moved out of the spools being shown (from a printer to a shelf, say).
 		const shown = spool && !spool.archived && (places?.matches(spool, show) ?? true);
@@ -562,7 +566,11 @@
 			b.total += b.spools.length - before;
 		}
 		for (const { spool, key } of changed) {
-			field.assign(spool, key).catch((e) => console.error('Move failed', e));
+			field.assign(spool, key).catch(async (e) => {
+				if (!(e instanceof SlotMoveCancelled)) return console.error('Move failed', e);
+				// Called off: put it back in the card it came from.
+				placeSpool(spool.id, (await spoolSource.fetchSpool(spool.id)) ?? null);
+			});
 		}
 
 		// A card's saved order can only speak for the spools it has loaded. Ids from the

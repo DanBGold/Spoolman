@@ -13,6 +13,7 @@
 	import { inventory } from '$lib/stores/inventory.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { serverInfo } from '$lib/stores/serverInfo.svelte';
+	import { slotGuard } from '$lib/stores/slotGuard.svelte';
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { fields } from '$lib/stores/fields.svelte';
 	import type { EntityType } from '$lib/api/fields';
@@ -359,6 +360,11 @@
 		}
 		submitting = true;
 		try {
+			// A printer slot holds one spool: ask about the one already there before adding anything.
+			if (!(await slotGuard.allow(null, extraValues))) {
+				submitting = false;
+				return;
+			}
 			let filamentId: number;
 			// Set when this submit created a filament, so "Add & new" can offer the
 			// next colour of it without going back through search.
