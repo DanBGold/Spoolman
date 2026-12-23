@@ -366,7 +366,11 @@
 							<select class="in" bind:value={editing.connection}>
 								<option value="">{m['utilities.printers3d.connectionNone']()}</option>
 								{#each PRINTER_CONNECTIONS as c (c)}
-									<option value={c}>{m['utilities.printers3d.connectionCrealityK']()}</option>
+									<option value={c}
+										>{c === 'snapmaker_u1'
+											? m['utilities.printers3d.connectionSnapmakerU1']()
+											: m['utilities.printers3d.connectionCrealityK']()}</option
+									>
 								{/each}
 							</select>
 						</label>
@@ -387,7 +391,9 @@
 					</div>
 					{#if editing.connection}
 						<div class="hint">
-							{m['utilities.printers3d.connectionHint']()}
+							{editing.connection === 'snapmaker_u1'
+								? m['utilities.printers3d.connectionHintU1']()
+								: m['utilities.printers3d.connectionHint']()}
 						</div>
 					{/if}
 					<div class="hint">

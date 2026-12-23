@@ -63,6 +63,7 @@ describe('printerProblem', () => {
 		expect(
 			printerProblem({ ...p('b', 'K3', '2'), address: '192.168.1.138', connection: 'creality_k' }, list)
 		).toBeNull();
+		expect(printerProblem({ ...p('b', 'U1', '1'), connection: 'snapmaker_u1' }, list)).toBe('address');
 	});
 });
 

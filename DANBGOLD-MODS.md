@@ -130,13 +130,17 @@ can't share a type and number. Choosing "New type..." adds a type to the Room/Pr
 list is kept in the `printers_3d` setting (id, name, brand, model, room, rack), ready for sending
 filament details to a printer when a spool moves to its location.
 
-**Creality K-series printers with a CFS** (K2 Plus): give the printer its IP address and the
-connection "Creality K-series with CFS". The third and fourth location fields then name a slot:
+**Creality printers with a CFS or filament rack** (K2 Plus, K3, SparkX i7/i8; a rack counts as
+CFS 1): give the printer its IP address and the connection "Creality (K2, K3, SparkX)". The third and fourth location fields then name a slot:
 Shelf/CFS is the CFS box (1-4, or 0 for the spool holder) and Container/Slot the slot (1-4 or A-D).
 - Moving a spool into a slot (or changing its filament) writes the slot's material type, brand,
   name, colour and nozzle range (extruder temperature -30/+20, or by material) over the printer's
   port 9999 WebSocket (`modifyMaterial`, as Creality Print does). RFID-tagged slots are left to
   the tag. Writes wait while the printer prints. "Send now" on the page writes every slot again.
+- The spool is matched to the printer's own material list (`reqMaterials`, cached for a day): same
+  brand and product ("Hyper PLA Black" is Hyper PLA, 01001), else "Generic <type>". The match's code,
+  type, name and temperatures are sent. "PLA+" is PLA to a printer. The SparkX i8 doesn't report
+  which slot feeds, so its filament use isn't counted.
 - When a spool leaves a CFS slot nothing is sent: the CFS senses that the slot is empty. When one
   leaves the spool holder (moved, archived or deleted) and no other spool is there, the holder is
   written blank. The printer has no command for this, so the blank values are read back to check.
@@ -145,6 +149,12 @@ Shelf/CFS is the CFS box (1-4, or 0 for the spool holder) and Container/Slot the
   also turn on Moonraker's own [spoolman] section, or use is counted twice.
 - The page shows each printer's state and a Recent activity list (GET /api/v1/printer3d/status,
   POST /api/v1/printer3d/{id}/sync). Code: `spoolman/printers3d.py`.
+
+**Snapmaker U1**: connection "Snapmaker U1". Container/Slot is the toolhead (1-4 or A-D);
+Shelf/CFS isn't used. The filament is set with the firmware's `SET_PRINT_FILAMENT_CONFIG` through
+Moonraker (port 7125) and read back. Toolheads read from an official RFID tag are left alone. The U1
+forgets a toolhead's filament when it is unloaded, so load first, then move the spool in Spoolman.
+Filament use isn't counted.
 
 **One spool per printer slot.** Putting a spool in a slot that already has one (editing its location
 fields, scanning a location label, adding a spool, dragging on the dashboard, or unarchiving) asks

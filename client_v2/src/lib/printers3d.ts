@@ -20,11 +20,12 @@ export interface Printer3d {
 }
 
 /**
- * Ways Spoolman can talk to a printer. A Creality K-series printer with a CFS (K2 Plus, ...)
- * gets the material of a spool moved into one of its slots, and its filament use is taken
- * off the spool in the slot feeding the nozzle.
+ * Ways Spoolman can talk to a printer; each gets the material of a spool moved into one of
+ * its slots. `creality_k`: a Creality printer with a CFS or filament rack (K2 Plus, K3,
+ * SparkX), whose filament use is also taken off the spool in the slot feeding the nozzle.
+ * `snapmaker_u1`: a Snapmaker U1, whose slots are its four toolheads.
  */
-export const PRINTER_CONNECTIONS = ['creality_k'] as const;
+export const PRINTER_CONNECTIONS = ['creality_k', 'snapmaker_u1'] as const;
 export type PrinterConnection = (typeof PRINTER_CONNECTIONS)[number];
 
 export const PRINTERS_3D_SETTING = 'printers_3d';

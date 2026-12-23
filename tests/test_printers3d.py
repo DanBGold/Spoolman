@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Iterator
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 import websockets
 
@@ -16,16 +17,22 @@ from spoolman.printers3d import (
     SlotRef,
     UsageState,
     active_slot,
+    active_tool,
+    base_type,
     find_slot,
+    match_material,
     material_payload,
+    parse_materials,
     parse_printers,
     place_of,
     slot_of,
+    u1_payload,
     usage_delta,
 )
 
 KEYS = ["room", "rack", "shelf", "container"]
 K2 = Printer(id="p1", name="K2 #1", room="K2 Plus", rack="1", address="127.0.0.1", connection="creality_k")
+U1 = Printer(id="u1", name="U1", room="U1", rack="1", address="127.0.0.1", connection="snapmaker_u1")
 
 
 def _extra(room: str, rack: str, shelf: str, container: str | None = None) -> dict[str, str]:
@@ -113,7 +120,7 @@ def test_material_payload() -> None:
         "type": "PLA",
         "vendor": "Creality",
         "name": "Hyper PLA Black",
-        "color": "#000000",
+        "color": "#0000000",
         "minTemp": 190,
         "maxTemp": 240,
     }
@@ -123,7 +130,7 @@ def test_material_payload() -> None:
         ref,
     )
     assert p is not None
-    assert (p["color"], p["minTemp"], p["maxTemp"]) == ("#ff8800", 220, 270)
+    assert (p["color"], p["minTemp"], p["maxTemp"]) == ("#0ff8800", 220, 270)
     assert "vendor" not in p
     # PETG is not mistaken for PLA-free; unknown material gives no temperatures.
     p = material_payload(_spool(material="PETG"), ref)
@@ -135,11 +142,157 @@ def test_material_payload() -> None:
     assert material_payload(_spool(material=None), ref) is None
 
 
+def _entry(code: str, brand: str, name: str, kind: str, temps: tuple[int, int] = (190, 240)) -> dict[str, Any]:
+    base = {"id": code, "brand": brand, "name": name, "meterialType": kind, "minTemp": temps[0], "maxTemp": temps[1]}
+    return {"base": base, "kvParam": {"pressure_advance": "0.044"}}
+
+
+MATERIALS = parse_materials(
+    [
+        _entry("01001", "Creality", "Hyper PLA", "PLA"),
+        _entry("04001", "Creality", "CR-PLA", "PLA"),
+        _entry("14001", "Creality", "CR-PLA Matte", "PLA"),
+        _entry("00001", "Generic", "Generic PLA", "PLA"),
+        _entry("00002", "Generic", "Generic PLA-Silk", "PLA"),
+        _entry("02001", "Creality", "Hyper PLA-CF", "PLA-CF"),
+        _entry("00003", "Generic", "Generic PETG", "PETG", (220, 270)),
+        _entry("E2001", "eSUN", "eSUN PETG", "PETG", (230, 260)),
+        {"base": {"id": "x"}},
+        "junk",
+    ],
+)
+
+
+def test_base_type() -> None:
+    assert [base_type(x) for x in ("PLA+", "pla", "PLA Silk", "PETG", "PLA-CF", "PA6-CF")] == [
+        *("PLA", "PLA", "PLA", "PETG", "PLA-CF", "PA6-CF"),
+    ]
+    # A reinforced or unknown material isn't passed off as another one.
+    assert base_type("PETG-CF", ["PLA", "PETG"]) == "PETG-CF"
+    assert base_type("Wood") == "Wood"
+
+
+def test_match_material() -> None:
+    def code(name: str, material: str, vendor: str | None = "Creality") -> str | None:
+        spool = _spool(name=name, material=material, vendor=SimpleNamespace(name=vendor) if vendor else None)
+        found = match_material(spool, MATERIALS)
+        return found.code if found else None
+
+    assert len(MATERIALS) == 8
+    assert code("Hyper PLA Gray", "PLA+") == "01001"
+    assert code("CR-PLA Matte White", "PLA") == "14001"  # the closest name wins
+    assert code("CR PLA White", "PLA") == "04001"  # hyphens don't matter
+    assert code("Hyper PLA-CF Black", "PLA-CF") == "02001"
+    assert code("PETG Black", "PETG", "eSUN") == "E2001"
+    # Another brand's product of the same name, or none given, is the generic material.
+    assert code("Hyper PLA Gray", "PLA", "Overture") == "00001"
+    assert code("Black", "PLA+", None) == "00001"
+    assert code("Rapid PETG", "PETG", "Overture") == "00003"
+    assert code("ASA Black", "ASA") is None
+
+
+def test_material_payload_matched() -> None:
+    ref = SlotRef(K2, 1, 3)
+    assert material_payload(_spool(material="PLA+", color_hex="9EA2A2"), ref, MATERIALS) == {
+        "boxId": 1,
+        "id": 3,
+        "rfid": "01001",
+        "type": "PLA",
+        "vendor": "Creality",
+        "name": "Hyper PLA",
+        "color": "#09ea2a2",
+        "minTemp": 190,
+        "maxTemp": 240,
+        "pressure": 0.044,
+    }
+    p = material_payload(_spool(material="ASA", name="ASA Black"), ref, MATERIALS)
+    assert p is not None
+    assert "rfid" not in p
+    assert (p["type"], p["name"], p["minTemp"]) == ("ASA", "ASA Black", 240)
+
+
+def test_u1_places() -> None:
+    printers = [K2, U1]
+    # The toolhead is the container; whatever the shelf says, it is the same place.
+    for shelf in ("1", "-", ""):
+        ref = slot_of(_extra("U1", "1", shelf, "2"), KEYS, printers)
+        assert ref == SlotRef(U1, 1, 1)
+        assert place_of(_extra("U1", "1", shelf, "B"), KEYS, printers) == printers3d.Place("u1", "", "2")
+    assert SlotRef(U1, 1, 1).label() == "toolhead 2"
+    assert slot_of(_extra("U1", "1", "1", "5"), KEYS, printers) is None
+    assert slot_of(_extra("U1", "1", "0"), KEYS, printers) is None
+    assert active_tool({"extruder": "extruder"}) == (1, 0)
+    assert active_tool({"extruder": "extruder3"}) == (1, 3)
+    assert active_tool({"extruder": ""}) is None
+    assert active_tool(None) is None
+
+
+def test_u1_payload() -> None:
+    ref = SlotRef(U1, 1, 2)
+    assert u1_payload(_spool(name="SnapSpeed PLA Cool White", material="PLA+", color_hex="d9dfe5"), ref) == {
+        "CONFIG_EXTRUDER": "2",
+        "VENDOR": "Creality",
+        "FILAMENT_TYPE": "PLA",
+        "FILAMENT_SUBTYPE": "SnapSpeed",
+        "FILAMENT_COLOR_RGBA": "D9DFE5FF",
+    }
+    p = u1_payload(_spool(name="TPU 95A HF", material="TPU", vendor=None, color_hex=None), ref)
+    assert p is not None
+    assert (p["VENDOR"], p["FILAMENT_SUBTYPE"]) == ("Generic", "95A HF")
+    assert "FILAMENT_COLOR_RGBA" not in p
+    # Nothing in a name can end the command or start another one.
+    p = u1_payload(_spool(vendor=SimpleNamespace(name='A"; M112\nG28 #')), ref)
+    assert p is not None
+    assert p["VENDOR"] == "A M112 G28"
+    assert u1_payload(_spool(material=None), ref) is None
+
+
+@pytest.mark.asyncio
+async def test_write_u1(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = {
+        "filament_official": [False, True, False, False],
+        "filament_type": ["NONE"] * 4,
+        "filament_color_rgba": ["FFFFFFFF"] * 4,
+    }
+    scripts: list[str] = []
+    obeys = True
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            assert request.url.path == "/printer/gcode/script"
+            scripts.append(json.loads(request.content)["script"])
+            if obeys:
+                config["filament_type"][0], config["filament_color_rgba"][0] = "PLA", "000000FF"
+            return httpx.Response(200, json={"result": "ok"})
+        return httpx.Response(200, json={"result": {"status": {"print_task_config": config}}})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        printers3d.httpx,
+        "AsyncClient",
+        lambda **_kw: real(transport=httpx.MockTransport(answer)),
+    )
+    payload = u1_payload(_spool(), SlotRef(U1, 1, 0))
+    assert payload is not None
+    assert await printers3d.write_u1("u1", payload) == "written"
+    assert scripts == [
+        'SET_PRINT_FILAMENT_CONFIG CONFIG_EXTRUDER="0" VENDOR="Creality" FILAMENT_TYPE="PLA" '
+        'FILAMENT_SUBTYPE="Basic" FILAMENT_COLOR_RGBA="000000FF"',
+    ]
+    assert await printers3d.write_u1("u1", {**payload, "CONFIG_EXTRUDER": "1"}) == "rfid"
+    assert len(scripts) == 1
+    obeys = False
+    with pytest.raises(RuntimeError, match="still reads"):
+        await printers3d.write_u1("u1", {**payload, "CONFIG_EXTRUDER": "2"})
+
+
 def test_active_slot() -> None:
     box = {"T1": {"filament": "None"}, "T2": {"filament": "B"}, "T3": {"filament": "None"}}
     assert active_slot(box) == (2, 1)
     assert active_slot({"T1": {"filament": "None"}}) == (0, 0)
     assert active_slot(None) is None
+    # A filament rack instead of a CFS: which spool feeds isn't known.
+    assert active_slot({"state": "None", "T1": {"filament": "None"}}) is None
 
 
 def test_usage_delta() -> None:
@@ -185,6 +338,13 @@ class FakeK2:
             params = data.get("params", {})
             if data.get("method") == "get" and "boxsInfo" in params:
                 await ws.send(json.dumps(self.info()))
+            elif data.get("method") == "get" and "reqMaterials" in params:
+                # As big as the K2 Plus's, which is over the 1 MB a websocket takes by default.
+                await ws.send(
+                    json.dumps(
+                        {"retMaterials": [_entry("01001", "Creality", "Hyper PLA", "PLA")], "x": "x" * 1_200_000}
+                    )
+                )
             elif data.get("method") == "set" and "modifyMaterial" in params:
                 payload = params["modifyMaterial"]
                 self.writes.append(payload)
@@ -233,7 +393,9 @@ async def test_write_slot(monkeypatch: pytest.MonkeyPatch) -> None:
         assert await printers3d.write_slot("127.0.0.1", payload) == "written"
         boxes = await printers3d.read_boxes("127.0.0.1")
         assert find_slot(boxes, 1, 0)["type"] == "PETG"  # type: ignore[index]
+        assert [m.code for m in await printers3d.printer_materials("127.0.0.1")] == ["01001"]
     finally:
+        printers3d._materials.clear()  # noqa: SLF001
         server.close()
         await server.wait_closed()
 
@@ -246,7 +408,11 @@ async def test_send_waits_while_printing(monkeypatch: pytest.MonkeyPatch) -> Non
         written.append(payload)
         return "written"
 
+    async def no_materials(_address: str) -> list[Any]:
+        return []
+
     monkeypatch.setattr(printers3d, "write_slot", fake_write)
+    monkeypatch.setattr(printers3d, "printer_materials", no_materials)
     ref = SlotRef(K2, 2, 1)
     st = printers3d.status(K2.id)
     st.state = "printing"

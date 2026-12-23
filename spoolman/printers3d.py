@@ -8,12 +8,13 @@ stands at a location made of the spool extra fields flagged ``location``, in fie
 3. shelf -- the CFS box (1-4, or 0 for the spool holder on the back),
 4. container -- the slot in that box (1-4, or A-D).
 
-A printer with an address and the ``creality_k`` connection (a Creality K-series printer with a
-CFS, such as the K2 Plus) is talked to in two ways:
+A printer with an address and the ``creality_k`` connection (a Creality printer with a CFS or a
+filament rack: K2 Plus, K3, SparkX i7 and i8) is talked to in two ways:
 
 * When a spool is moved into one of its slots, or the spool's filament changes, the slot's
   material (type, brand, name, colour, temperature range) is written over the printer's own
-  WebSocket on port 9999, the way Creality Print does it (``modifyMaterial``). Slots holding a
+  WebSocket on port 9999, the way Creality Print does it (``modifyMaterial``). The spool is matched
+  to the printer's own list of materials, whose code tells it what the filament is. Slots holding a
   spool with an RFID tag are left alone: the printer takes those details from the tag. Writes
   wait while the printer prints.
 * When a spool leaves the spool holder (moved, archived or deleted) and no other spool is there,
@@ -24,6 +25,11 @@ CFS, such as the K2 Plus) is talked to in two ways:
 
 The protocol on port 9999 is not documented by Creality; it follows the community notes in
 https://github.com/DaviBe92/k2-websocket-re.
+
+A Snapmaker U1 (``snapmaker_u1``) has four toolheads instead of a CFS: the container is the toolhead
+(1-4 or A-D) and the shelf means nothing. Its filaments are set with the firmware's own G-code
+command SET_PRINT_FILAMENT_CONFIG through Moonraker, see print_task_config.py in
+https://github.com/Snapmaker/u1-klipper. Filament use is not counted on it.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -57,6 +64,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 CONNECTION_CREALITY = "creality_k"
+CONNECTION_U1 = "snapmaker_u1"
+CONNECTIONS = {CONNECTION_CREALITY, CONNECTION_U1}
 WS_PORT = 9999
 MOONRAKER_PORT = 7125
 POLL_SECONDS = 5
@@ -84,12 +93,20 @@ class Printer:
     @property
     def connected(self) -> bool:
         """Whether Spoolman talks to this printer."""
-        return self.connection == CONNECTION_CREALITY and bool(self.address)
+        return self.connection in CONNECTIONS and bool(self.address)
+
+    @property
+    def is_u1(self) -> bool:
+        """Whether this is a Snapmaker U1, which has toolheads instead of CFS boxes."""
+        return self.connection == CONNECTION_U1
 
 
 @dataclass(frozen=True)
 class SlotRef:
-    """A CFS slot of a printer: box 0 is the spool holder, boxes 1-4 the CFS units; slot 0-3."""
+    """A CFS slot of a printer: box 0 is the spool holder, boxes 1-4 the CFS units; slot 0-3.
+
+    The toolheads of a Snapmaker U1 are the slots of box 1.
+    """
 
     printer: Printer
     box: int
@@ -97,6 +114,8 @@ class SlotRef:
 
     def label(self) -> str:
         """How the slot is named to people, e.g. "CFS 2 slot B" or "spool holder"."""
+        if self.printer.is_u1:
+            return f"toolhead {self.slot + 1}"
         if self.box == 0:
             return "spool holder"
         return f"CFS {self.box} slot {SLOT_LETTERS[self.slot]}"
@@ -166,6 +185,9 @@ def slot_of(extra: dict[str, str], keys: list[str], printers: list[Printer]) -> 
     printer = next((p for p in printers if p.connected and p.room == room and p.rack == rack), None)
     if printer is None:
         return None
+    if printer.is_u1:
+        tool = parse_slot(container)
+        return None if tool is None else SlotRef(printer=printer, box=1, slot=tool)
     box = parse_box(shelf)
     if box == 0:
         # The spool holder has one place, whatever the slot field says.
@@ -197,6 +219,9 @@ def place_of(extra: dict[str, str], keys: list[str], printers: list[Printer]) ->
     printer = next((p for p in printers if room and p.room == room and p.rack == rack), None)
     if printer is None:
         return None
+    if printer.is_u1:
+        tool = parse_slot(container)
+        return None if tool is None else Place(printer.id, "", str(tool + 1))
     if shelf == "0":
         return Place(printer.id, "0", "")
     if not container:
@@ -234,28 +259,151 @@ def _color(hex_value: str | None, multi: str | None) -> str | None:
     return "#" + c.lower()
 
 
-def material_payload(spool: Spool, ref: SlotRef) -> dict[str, Any] | None:
-    """Build the modifyMaterial message body for a spool in a slot; None when its type is unknown."""
+# The material types printers know. "PLA+", "PLA Silk" and such are sold as types of their own but
+# are PLA to a printer.
+_BASE_TYPES = [
+    *("PLA", "PLA-CF", "PLA-GF", "PETG", "PETG-CF", "PETG-GF", "PET", "PET-CF", "PCTG", "ABS", "ABS-GF"),
+    *("ASA", "ASA-CF", "TPU", "PEBA", "PC", "PC-ABS", "PC-CF", "PA", "PA-CF", "PA-GF", "PA6-CF", "PA6-GF"),
+    *("PAHT-CF", "PVA", "BVOH", "HIPS", "PP", "PP-CF", "PPS", "PPS-CF"),
+]
+
+
+def base_type(material: str, known: list[str] | None = None) -> str:
+    """Return the known type a filament's material is a kind of ("PLA+" -> "PLA"), or it unchanged.
+
+    A reinforced material ("PLA-CF") is not taken for the plain one.
+    """
+    text = material.strip().upper()
+    for name in sorted(known or _BASE_TYPES, key=len, reverse=True):
+        if text.startswith(name.upper()) and not re.match(r"[A-Z0-9-]", text[len(name) :]):
+            return name
+    return material.strip()
+
+
+@dataclass(frozen=True)
+class Material:
+    """An entry of a Creality printer's own list of materials."""
+
+    code: str
+    brand: str
+    name: str
+    type: str
+    min_temp: int
+    max_temp: int
+    pressure: float | None
+
+
+def parse_materials(raw: Any) -> list[Material]:  # noqa: ANN401
+    """Read the retMaterials reply, skipping anything incomplete."""
+    entries = raw.get("list") if isinstance(raw, dict) else raw
+    out: list[Material] = []
+    for entry in entries if isinstance(entries, list) else []:
+        base = entry.get("base") if isinstance(entry, dict) else None
+        if not isinstance(base, dict):
+            continue
+        settings = entry.get("kvParam")
+        pressure = settings.get("pressure_advance") if isinstance(settings, dict) else None
+        try:
+            material = Material(
+                code=str(base["id"]).strip(),
+                brand=str(base["brand"]).strip(),
+                name=str(base["name"]).strip(),
+                type=str(base["meterialType"]).strip(),  # the printer's spelling
+                min_temp=int(base["minTemp"]),
+                max_temp=int(base["maxTemp"]),
+                pressure=float(pressure) if pressure else None,
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+        if material.code and material.name and material.type:
+            out.append(material)
+    return out
+
+
+def _words(text: str) -> str:
+    return f" {' '.join(re.split(r'[^a-z0-9+]+', text.lower())).strip()} "
+
+
+def match_material(spool: Spool, materials: list[Material]) -> Material | None:
+    """Find a spool's filament in the printer's list: the same brand and product, else the generic type."""
+    f = spool.filament
+    kind = base_type(f.material or "", sorted({m.type for m in materials}))
+    pool = [m for m in materials if m.type == kind]
+    vendor = (f.vendor.name if f.vendor is not None else "") or ""
+    # "Hyper PLA Black" by Creality is the printer's "Hyper PLA".
+    name = _words(f"{vendor} {f.name or ''}")
+    same = [m for m in pool if m.brand.lower() == vendor.strip().lower() and _words(m.name) in name]
+    if same:
+        return max(same, key=lambda m: len(m.name))
+    return next((m for m in pool if m.name.lower() == f"generic {kind}".lower()), None)
+
+
+def material_payload(
+    spool: Spool,
+    ref: SlotRef,
+    materials: list[Material] | None = None,
+) -> dict[str, Any] | None:
+    """Build the modifyMaterial message body for a spool in a slot; None when its type is unknown.
+
+    `materials` is the printer's own list. A spool found there is sent as that entry, with its code
+    (which the printer calls rfid), so the printer knows how to print it.
+    """
     f = spool.filament
     material = (f.material or "").strip()
     if not material:
         return None
-    payload: dict[str, Any] = {"boxId": ref.box, "id": ref.slot, "type": material}
-    if f.vendor is not None and f.vendor.name:
-        payload["vendor"] = f.vendor.name
-    payload["name"] = (f.name or material)[:32]
+    payload: dict[str, Any] = {"boxId": ref.box, "id": ref.slot}
+    match = match_material(spool, materials or [])
+    if match is not None:
+        payload.update(rfid=match.code, type=match.type, vendor=match.brand, name=match.name)
+        payload.update(minTemp=match.min_temp, maxTemp=match.max_temp)
+        if match.pressure is not None:
+            payload["pressure"] = match.pressure
+    else:
+        payload["type"] = base_type(material)
+        if f.vendor is not None and f.vendor.name:
+            payload["vendor"] = f.vendor.name
+        payload["name"] = (f.name or material)[:32]
     color = _color(f.color_hex, f.multi_color_hexes)
     if color:
-        payload["color"] = color
+        payload["color"] = "#0" + color[1:]  # the printer writes colours with a leading 0
     temps: tuple[int, int] | None = None
     if f.settings_extruder_temp:
         temps = (f.settings_extruder_temp - 30, f.settings_extruder_temp + 20)
-    else:
+    elif match is None:
         upper = material.upper()
         temps = next(((lo, hi) for key, lo, hi in _TEMP_RANGES if key in upper), None)
     if temps:
         payload["minTemp"] = max(150, temps[0])
         payload["maxTemp"] = min(350, max(temps[1], payload["minTemp"]))
+    return payload
+
+
+# The kinds of filament the U1 has names for, as they may appear in a filament's name.
+_U1_SUBTYPES = ["95A HF", "95A", "90A", "SnapSpeed", "Matte", "Silk", "Support", "Translucent", "HF"]
+
+
+def _gcode_text(text: str) -> str:
+    """Return the text without anything that means something in a G-code line."""
+    return " ".join(re.sub(r"[^\w .+-]", " ", text, flags=re.ASCII).split())[:32]
+
+
+def u1_payload(spool: Spool, ref: SlotRef) -> dict[str, str] | None:
+    """Build the SET_PRINT_FILAMENT_CONFIG parameters for a spool; None when its type is unknown."""
+    f = spool.filament
+    kind = _gcode_text(base_type(f.material or ""))
+    if not kind:
+        return None
+    name = _words(f.name or "")
+    payload = {
+        "CONFIG_EXTRUDER": str(ref.slot),
+        "VENDOR": _gcode_text((f.vendor.name if f.vendor is not None else "") or "") or "Generic",
+        "FILAMENT_TYPE": kind,
+        "FILAMENT_SUBTYPE": next((s for s in _U1_SUBTYPES if _words(s) in name), "Basic"),
+    }
+    color = _color(f.color_hex, f.multi_color_hexes)
+    if color:
+        payload["FILAMENT_COLOR_RGBA"] = color[1:].upper() + "FF"
     return payload
 
 
@@ -266,7 +414,8 @@ def active_slot(box_status: dict[str, Any] | None) -> tuple[int, int] | None:
     """Return the (box, slot) feeding the nozzle per Moonraker's `box` object, or None if unknown.
 
     Each CFS unit is ``T1``..``T4``, whose ``filament`` is the letter of the loaded slot ("A"-"D")
-    or "None". With no CFS slot loaded the printer feeds from the spool holder: box 0.
+    or "None". With no CFS slot loaded the printer feeds from the spool holder: box 0. A printer with
+    a filament rack instead of a CFS (SparkX i8) doesn't say here which spool it feeds from.
     """
     if not isinstance(box_status, dict):
         return None
@@ -276,7 +425,15 @@ def active_slot(box_status: dict[str, Any] | None) -> tuple[int, int] | None:
             letter = str(unit.get("filament", "")).upper()
             if len(letter) == 1 and letter in SLOT_LETTERS:
                 return (n, SLOT_LETTERS.index(letter))
-    return (0, 0)
+    return None if box_status.get("state") == "None" else (0, 0)
+
+
+def active_tool(toolhead: dict[str, Any] | None) -> tuple[int, int] | None:
+    """Return a U1's (box, slot) in use per Klipper's `toolhead` object: "extruder", "extruder1", ..."""
+    name = str((toolhead or {}).get("extruder", ""))
+    if not re.fullmatch(r"extruder[1-3]?", name):
+        return None
+    return (1, int(name.removeprefix("extruder") or 0))
 
 
 @dataclass
@@ -378,6 +535,7 @@ async def _cfs_socket(address: str) -> AsyncIterator[Any]:
         ping_interval=None,
         open_timeout=5,
         close_timeout=2,
+        max_size=8 * 1024 * 1024,  # the K2 Plus's list of materials is over 1 MB
     ) as ws:
         yield ws
 
@@ -426,6 +584,27 @@ async def read_boxes(address: str) -> Any:  # noqa: ANN401
         return await _await_key(ws, "boxsInfo")
 
 
+_materials: dict[str, tuple[float, list[Material]]] = {}
+MATERIALS_SECONDS = 24 * 3600
+
+
+async def printer_materials(address: str) -> list[Material]:
+    """Return a Creality printer's own list of materials, read once a day; empty if it has none."""
+    cached = _materials.get(address)
+    if cached is not None and time.time() - cached[0] < MATERIALS_SECONDS:
+        return cached[1]
+    try:
+        async with _cfs_socket(address) as ws:
+            await ws.send(json.dumps({"method": "get", "params": {"reqMaterials": 1}}))
+            found = parse_materials(await _await_key(ws, "retMaterials", 15.0))
+    except Exception as exc:  # noqa: BLE001 - the spool can be sent without it
+        logger.info("No material list from the 3D printer: %s", exc)
+        return cached[1] if cached is not None else []
+    if found:
+        _materials[address] = (time.time(), found)
+    return found
+
+
 def blank_payload(ref: SlotRef) -> dict[str, Any]:
     """Build the modifyMaterial body that empties a slot.
 
@@ -471,10 +650,28 @@ async def write_slot(address: str, payload: dict[str, Any]) -> str:
         return "written"
 
 
-async def _moonraker(address: str, client: httpx.AsyncClient) -> dict[str, Any]:
-    r = await client.get(f"http://{address}:{MOONRAKER_PORT}/printer/objects/query?box&print_stats")
+async def _moonraker(address: str, client: httpx.AsyncClient, objects: str = "box&print_stats") -> dict[str, Any]:
+    r = await client.get(f"http://{address}:{MOONRAKER_PORT}/printer/objects/query?{objects}")
     r.raise_for_status()
     return r.json()["result"]["status"]
+
+
+async def write_u1(address: str, payload: dict[str, str]) -> str:
+    """Set a U1 toolhead's filament; returns "written", or "rfid" when it was read from an RFID tag."""
+    tool = int(payload["CONFIG_EXTRUDER"])
+    async with httpx.AsyncClient(timeout=10) as client:
+        config = (await _moonraker(address, client, "print_task_config"))["print_task_config"]
+        if config["filament_official"][tool]:
+            return "rfid"
+        script = "SET_PRINT_FILAMENT_CONFIG " + " ".join(f'{k}="{v}"' for k, v in payload.items())
+        r = await client.post(f"http://{address}:{MOONRAKER_PORT}/printer/gcode/script", json={"script": script})
+        r.raise_for_status()
+        # Read it back to see the write took.
+        config = (await _moonraker(address, client, "print_task_config"))["print_task_config"]
+    for param, key in (("FILAMENT_TYPE", "filament_type"), ("FILAMENT_COLOR_RGBA", "filament_color_rgba")):
+        if param in payload and config[key][tool] != payload[param]:
+            raise RuntimeError(f"the toolhead still reads {config[key][tool]!r} after the write")
+    return "written"
 
 
 # -- Database ----------------------------------------------------------------------------------
@@ -522,9 +719,10 @@ async def spools_at(db: AsyncSession, ref: SlotRef, keys: list[str]) -> list[int
         .where(sqlalchemy.or_(models.Spool.archived.is_(None), models.Spool.archived.is_(False)))
         .where(models.Spool.id.in_(_field_match(keys[0], [ref.printer.room])))
         .where(models.Spool.id.in_(_field_match(keys[1], [ref.printer.rack])))
-        .where(models.Spool.id.in_(_field_match(keys[2], [str(ref.box)])))
         .order_by(models.Spool.id)
     )
+    if not ref.printer.is_u1:  # on a U1 the shelf means nothing
+        stmt = stmt.where(models.Spool.id.in_(_field_match(keys[2], [str(ref.box)])))
     if ref.box != 0:
         stmt = stmt.where(
             models.Spool.id.in_(_field_match(keys[3], [str(ref.slot + 1), SLOT_LETTERS[ref.slot]])),
@@ -554,18 +752,25 @@ async def send_spool(spool: Spool, ref: SlotRef) -> None:
         st.pending[(ref.box, ref.slot)] = spool.id
         _event(ref.printer, f"Spool #{spool.id} waits for the print to finish before going to the {ref.label()}.")
         return
-    payload = material_payload(spool, ref)
+    u1 = ref.printer.is_u1
+    payload: dict[str, Any] | None
+    if u1:
+        payload = u1_payload(spool, ref)
+    else:
+        payload = material_payload(spool, ref, await printer_materials(ref.printer.address))
     if payload is None:
         _event(ref.printer, f"Spool #{spool.id} has no material type, so the {ref.label()} was not set.", error=True)
         return
     try:
-        result = await write_slot(ref.printer.address, payload)
+        result = await (write_u1 if u1 else write_slot)(ref.printer.address, payload)
     except Exception as exc:  # noqa: BLE001 - the printer may be off or answer oddly; report it
         _event(ref.printer, f"Couldn't set the {ref.label()} for spool #{spool.id}: {exc}", error=True)
         return
     if result == "written":
-        desc = " ".join(str(payload[k]) for k in ("vendor", "name") if k in payload)
-        _event(ref.printer, f"Set the {ref.label()} to spool #{spool.id}: {desc} {payload.get('color', '')}".rstrip())
+        fields = ("VENDOR", "FILAMENT_TYPE", "FILAMENT_SUBTYPE") if u1 else ("vendor", "name")
+        desc = " ".join(str(payload[k]) for k in fields if k in payload)
+        color = _color(spool.filament.color_hex, spool.filament.multi_color_hexes) or ""
+        _event(ref.printer, f"Set the {ref.label()} to spool #{spool.id}: {desc} {color}".rstrip())
     elif result == "rfid":
         _event(ref.printer, f"The {ref.label()} holds an RFID-tagged spool; the printer reads it from the tag.")
     else:
@@ -647,12 +852,19 @@ async def sync_printer(printer_id: str) -> int:
         if printer is None or not printer.connected or len(keys) < 4:  # noqa: PLR2004
             return 0
         targets: list[tuple[int, SlotRef]] = []
-        for box in range(5):
+        for box in (1,) if printer.is_u1 else range(5):
             for slot in range(1 if box == 0 else 4):
                 ref = SlotRef(printer=printer, box=box, slot=slot)
                 ids = await spools_at(db, ref, keys)
                 if ids:
                     targets.append((ids[-1], ref))
+                if len(ids) > 1:
+                    names = ", ".join(f"#{i}" for i in ids)
+                    _event(
+                        printer,
+                        f"Spools {names} are all at the {ref.label()}; #{ids[-1]} is sent. Move the others.",
+                        error=True,
+                    )
     for spool_id, ref in targets:
         await _send_by_id(spool_id, ref)
     if not targets:
@@ -773,7 +985,11 @@ async def _prime(printers: list[Printer], keys: list[str]) -> None:
 async def _poll_printer(printer: Printer, keys: list[str], client: httpx.AsyncClient) -> None:
     st = status(printer.id)
     try:
-        data = await _moonraker(printer.address, client)
+        data = await _moonraker(
+            printer.address,
+            client,
+            "toolhead&print_stats" if printer.is_u1 else "box&print_stats",
+        )
     except Exception:  # noqa: BLE001 - an unreachable printer is normal (switched off)
         if st.online:
             _event(printer, "Not reachable.", error=True)
@@ -788,13 +1004,13 @@ async def _poll_printer(printer: Printer, keys: list[str], client: httpx.AsyncCl
     state = str(stats.get("state", ""))
     filename = str(stats.get("filename", ""))
     used = float(stats.get("filament_used") or 0.0)
-    active = active_slot(data.get("box"))
+    active = active_tool(data.get("toolhead")) if printer.is_u1 else active_slot(data.get("box"))
     st.state = state
     st.active = SlotRef(printer, *active).label() if active else ""
 
     delta = usage_delta(_usage.get(printer.id), filename, used, state)
     _usage[printer.id] = UsageState(filename=filename, used=used, state=state)
-    if delta and active:
+    if delta and active and not printer.is_u1:
         await _deduct(SlotRef(printer, *active), keys, delta)
 
     if st.pending and state not in BUSY_STATES:
