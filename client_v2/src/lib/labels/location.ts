@@ -165,6 +165,8 @@ export function locationPatch(
 // The WEB+SPOOLMAN:L- form printed by the first version is still read.
 
 const SCHEME_RE = /^web\+spoolman:l-(?<name>.+)$/i;
+// A spool or filament label's code without a host, e.g. `/spool/show/12`.
+const SHOW_PATH_RE = /^\/(?:spool|filament)\/show\/[0-9]+\/?$/i;
 
 /** The location a scanned code names, or null if it isn't a location label. */
 export function parseLocationCode(raw: string): string | null {
@@ -179,5 +181,6 @@ export function parseLocationCode(raw: string): string | null {
 		}
 	}
 	if (/^web\+spoolman:/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return null;
+	if (SHOW_PATH_RE.test(text)) return null;
 	return text;
 }

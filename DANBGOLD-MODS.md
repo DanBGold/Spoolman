@@ -49,6 +49,10 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   the filaments or location) and, on a sheet, sets Skip Items to (skip + labels printed) modulo
   labels per page, so the next print carries on where this one stopped. No closes the dialog and
   changes nothing. File export doesn't ask.
+- **QR codes without the server's address**: the URL encoding now holds only `/spool/show/<id>` (or
+  `/filament/show/<id>`). Spoolman's scanner adds the base URL from Settings; older labels with a full
+  link still scan. If the server's address changes, only the Base URL setting needs changing. A
+  phone's own camera app can't open these; the Custom URL encoding with a full address still can.
 
 ### Location labels and scanning a spool into a location
 - A **Utilities** menu after Settings, with **Location labels** (`/utilities/location-labels`):

@@ -2,7 +2,8 @@
 	import type QrScanner from 'qr-scanner';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { parseSpoolCode } from '$lib/utils/spoolCode';
+	import { baseUrlLink, parseSpoolCode } from '$lib/utils/spoolCode';
+	import { settings } from '$lib/stores/settings.svelte';
 	import {
 		type Camera,
 		rememberCamera,
@@ -84,6 +85,13 @@
 		const ref = parseSpoolCode(result.data);
 		if (ref === null) return;
 		close();
+		// A label without a host belongs to the server at the base URL. If that isn't the
+		// site we're on, go there; otherwise open it here without reloading the app.
+		const link = baseUrlLink(result.data, settings.baseUrl, window.location.origin + resolve('/'));
+		if (link) {
+			window.location.assign(link);
+			return;
+		}
 		goto(resolve(`/?sel=${ref.kind}:${ref.id}`));
 	}
 

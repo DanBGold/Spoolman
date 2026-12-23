@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { qrContent } from './qr';
+import { defaultUrlTemplate, qrContent } from './qr';
 import type { QrElement } from './types';
 import type { LabelBinding } from './template';
 
@@ -25,5 +25,18 @@ describe('qrContent custom template', () => {
 
 	it('still substitutes {id} without a binding', () => {
 		expect(qrContent(qr('x/{id}'), 7, { baseUrl: '' })).toBe('x/7');
+	});
+});
+
+describe('qrContent url encoding', () => {
+	const el: QrElement = { ...qr(''), encoding: 'url' };
+	it('holds only the path, not the base URL', () => {
+		expect(qrContent(el, 95, { baseUrl: 'https://192.168.1.81' })).toBe('/spool/show/95');
+		expect(qrContent(el, 12, { baseUrl: 'https://192.168.1.81', kind: 'filament' })).toBe(
+			'/filament/show/12'
+		);
+	});
+	it('a custom template still starts from the full link', () => {
+		expect(defaultUrlTemplate({ baseUrl: 'https://host/' })).toBe('https://host/spool/show/{id}');
 	});
 });

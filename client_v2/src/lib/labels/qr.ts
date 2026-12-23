@@ -6,7 +6,8 @@ import { resolveTemplate, type LabelBinding } from './template';
 // spool for spool labels, a filament for filament labels. The first two forms are
 // understood by Spoolman's scanner ($lib/utils/spoolCode.ts):
 //   scheme → WEB+SPOOLMAN:S-<id> / F-<id>              (compact custom URI)
-//   url    → <base_url>/spool/show/<id> or /filament/show/<id>  (opens in a browser)
+//   url    → /spool/show/<id> or /filament/show/<id>   (no host, so a label stays
+//            valid when the server's address changes; the scanner adds the base URL)
 //   custom → the element's urlTemplate                 (user-supplied, {id} and
 //            label fields like {filament.id} substituted)
 // A custom target is meant for a third-party app or host and won't scan back
@@ -44,15 +45,20 @@ export function qrTemplate(el: QrElement, ctx: QrContext): string {
 		return el.urlTemplate ?? '';
 	}
 	if (el.encoding === 'url') {
-		return defaultUrlTemplate(ctx);
+		return pathTemplate(ctx);
 	}
 	return `WEB+SPOOLMAN:${schemePrefix(ctx)}-{id}`;
 }
 
-/** The URL that the `url` encoding would produce, with a literal `{id}`. Used as
- * the starting point when the user switches an element to a custom template. */
+/** Site-relative path of the label's subject, with a literal `{id}`. */
+function pathTemplate(ctx: QrContext): string {
+	return `/${showPath(ctx)}/show/{id}`;
+}
+
+/** The full web link to the label's subject, with a literal `{id}`. Used as the
+ * starting point when the user switches an element to a custom template. */
 export function defaultUrlTemplate(ctx: QrContext): string {
-	return `${webRoot(ctx)}/${showPath(ctx)}/show/{id}`;
+	return webRoot(ctx) + pathTemplate(ctx);
 }
 
 function webRoot(ctx: QrContext): string {

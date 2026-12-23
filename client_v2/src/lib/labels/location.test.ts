@@ -121,6 +121,8 @@ describe('location QR codes', () => {
 	it('ignore spool codes and links', () => {
 		expect(parseLocationCode('WEB+SPOOLMAN:S-12')).toBeNull();
 		expect(parseLocationCode('https://host/spool/show/12')).toBeNull();
+		expect(parseLocationCode('/spool/show/12')).toBeNull();
+		expect(parseLocationCode('/filament/show/3')).toBeNull();
 		expect(parseLocationCode('   ')).toBeNull();
 	});
 });

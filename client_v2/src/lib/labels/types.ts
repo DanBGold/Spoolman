@@ -38,7 +38,7 @@ export interface QrElement extends BaseElement {
 	ec: 'L' | 'M' | 'Q' | 'H';
 	/**
 	 * `scheme` → `WEB+SPOOLMAN:S-<id>` (compact, scanned by the Spoolman apps).
-	 * `url` → `<base_url>/spool/show/<id>` (opens in any browser).
+	 * `url` → `/spool/show/<id>` (no host: the scanner adds the base URL).
 	 * `custom` → the user's {@link urlTemplate} with `{id}` substituted; lets a
 	 * printed QR point at a third-party scanner/app or a different host. Such a
 	 * code won't round-trip back into Spoolman's own scanner.
