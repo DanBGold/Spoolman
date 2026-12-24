@@ -18,6 +18,23 @@ export function paperSize(layout: PrintLayout): { w: number; h: number } {
 }
 
 /**
+ * The layout after the label is resized. On a label roll the custom paper *is* the
+ * label, so when the two matched, the paper follows; otherwise a smaller label would
+ * still print on a page of the old size. Real sheets keep their paper.
+ */
+export function layoutForLabelSize(
+	layout: PrintLayout,
+	from: { w: number; h: number },
+	to: { w: number; h: number }
+): PrintLayout {
+	if (layout.paper !== 'custom') return layout;
+	const paper = paperSize(layout);
+	const same = (a: number, b: number) => Math.abs(a - b) < 0.05;
+	if (!same(paper.w, from.w) || !same(paper.h, from.h)) return layout;
+	return { ...layout, custom: layout.landscape ? { w: to.h, h: to.w } : { w: to.w, h: to.h } };
+}
+
+/**
  * A layout's page margins, clamped to zero. A negative margin anchors the grid
  * off the paper (so labels get clipped away) and inflates the safe-zone inset in
  * print.ts — v1 presets allowed down to -20mm, so old saved layouts still carry

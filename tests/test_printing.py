@@ -136,6 +136,48 @@ class FakeCups:
         writer.close()
 
 
+def _printer(name: str, description: str = "", model: str = "") -> printing.Printer:
+    return printing.Printer(name, description, "", model, "idle", accepting=True)
+
+
+def test_roll_label_printers() -> None:
+    assert printing.is_roll_label_printer(_printer("Zebra_GK420d", "Zebra GK420d", "Zebra ZPL Label Printer"))
+    assert printing.is_roll_label_printer(_printer("labels", "", "Zebra ZPL Label Printer"))
+    assert not printing.is_roll_label_printer(_printer("Epson_ET-1910", "EPSON ET-1910", "Epson ET-1910 Series"))
+    assert not printing.is_roll_label_printer(_printer("HP_Color_LaserJet_M479", "HP Color LaserJet"))
+
+
+@pytest.mark.parametrize(
+    ("size", "media"),
+    [
+        ("40mm 15mm", "custom_40x15mm_40x15mm"),
+        ("57.15mm 31.75mm", "custom_57.15x31.75mm_57.15x31.75mm"),
+        ("38.1mm 12.7mm", "custom_38.1x12.7mm_38.1x12.7mm"),
+        # Too small or too wide for the driver, and sizes that aren't in mm: the queue's own.
+        ("40mm 5mm", None),
+        ("215.9mm 279.4mm", None),
+        ("auto", None),
+    ],
+)
+def test_label_media(size: str, media: str | None) -> None:
+    assert printing.label_media(f"<style>@page {{ size: {size}; margin: 0; }} html {{ margin: 0; }}</style>") == media
+
+
+@pytest.mark.asyncio
+async def test_print_pdf_sends_the_label_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[bytes] = []
+
+    async def fake_ipp(_path: str, body: bytes) -> printing.IppResponse:
+        sent.append(body)
+        return printing.IppResponse(status=0)
+
+    monkeypatch.setattr(printing, "_ipp", fake_ipp)
+    await printing.print_pdf("Zebra_GK420d", b"%PDF", title="Labels", media="custom_40x15mm_40x15mm")
+    await printing.print_pdf("Epson_ET-1910", b"%PDF", title="Labels")
+    assert _attr(printing.TAG_KEYWORD, "media", b"custom_40x15mm_40x15mm") in sent[0]
+    assert b"media" not in sent[1]
+
+
 @pytest.mark.asyncio
 async def test_list_and_print_via_fake_cups(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     sock = tmp_path / "cups.sock"

@@ -3,6 +3,7 @@
 	import ElementInspector from './ElementInspector.svelte';
 	import LengthInput from './LengthInput.svelte';
 	import { labelKind, type LabelDesign, type LabelElement } from '$lib/labels/types';
+	import { layoutForLabelSize } from '$lib/labels/paper';
 	import { getPlaceholderGroups, type LabelBinding } from '$lib/labels/template';
 	import { locationInfo } from '$lib/labels/location';
 	import { fields } from '$lib/stores/fields.svelte';
@@ -190,7 +191,9 @@
 	}
 
 	function setLabelSize(dim: 'w' | 'h', v: number) {
-		design.label = { ...design.label, [dim]: Math.max(5, v) };
+		const label = { ...design.label, [dim]: Math.max(5, v) };
+		design.layout = layoutForLabelSize(design.layout, design.label, label);
+		design.label = label;
 	}
 </script>
 

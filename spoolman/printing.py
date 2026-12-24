@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -257,6 +258,39 @@ async def list_printers() -> list[Printer]:
     return printers
 
 
+_ROLL_LABEL_PRINTER = re.compile(r"\b(?:zebra|zpl|epl2?|cpcl)\b", re.IGNORECASE)
+_PAGE_SIZE = re.compile(r"@page\s*\{[^}]*?\bsize:\s*([\d.]+)mm\s+([\d.]+)mm", re.IGNORECASE)
+# What the CUPS label driver accepts (36-576 pt wide, 36-3600 pt long), in mm.
+_MIN_LABEL_MM = 12.7
+_MAX_LABEL_WIDTH_MM = 203.2
+_MAX_LABEL_LENGTH_MM = 1270.0
+
+
+def is_roll_label_printer(printer: Printer) -> bool:
+    """Whether the queue is a roll label printer that must be told the label size (Zebra and alike)."""
+    text = f"{printer.name} {printer.description} {printer.model}".replace("_", " ")
+    return _ROLL_LABEL_PRINTER.search(text) is not None
+
+
+def label_media(html: str) -> str | None:
+    """CUPS media name for the document's own @page size, or None to use the queue's default.
+
+    A label driver sets the printer up for the job's media, not for the PDF's page size, so
+    without this every label prints at whatever size the queue was created with.
+    """
+    match = _PAGE_SIZE.search(html)
+    if match is None:
+        return None
+    try:
+        width, length = float(match[1]), float(match[2])
+    except ValueError:
+        return None
+    if not (_MIN_LABEL_MM <= width <= _MAX_LABEL_WIDTH_MM and _MIN_LABEL_MM <= length <= _MAX_LABEL_LENGTH_MM):
+        return None
+    size = f"{round(width, 3):g}x{round(length, 3):g}mm"
+    return f"custom_{size}_{size}"
+
+
 async def print_pdf(
     printer: str,
     pdf: bytes,
@@ -264,6 +298,7 @@ async def print_pdf(
     title: str,
     copies: int = 1,
     first_page_first: bool = False,
+    media: str | None = None,
 ) -> int:
     """Submit a PDF to a print queue; returns the CUPS job id.
 
@@ -271,8 +306,11 @@ async def print_pdf(
     stacks in order. `first_page_first` overrides that (CUPS' outputorder=normal) for jobs
     where the first sheet matters more than the stack, such as label sheets whose first
     page skips positions already used on a part-used sheet loaded on top of the tray.
+    `media` overrides the queue's default paper size (see `label_media`).
     """
     job_attrs = [(TAG_INTEGER, "copies", [_int(max(1, copies))])]
+    if media:
+        job_attrs.append((TAG_KEYWORD, "media", [media.encode()]))
     if first_page_first:
         job_attrs.append((TAG_NAME, "outputorder", [b"normal"]))
     return await _submit(printer, pdf, title=title, document_format=b"application/pdf", job_attrs=job_attrs)

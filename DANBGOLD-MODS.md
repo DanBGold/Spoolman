@@ -79,6 +79,9 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
 - Settings → General → **Printer types** marks each printer as a **label** or **report** printer
   (or both). The print picker shows the type, and Spoolman asks before printing labels on a report
   printer or a report on a label printer. Stored in the `print_printer_roles` setting.
+- **Label size on Zebra printers**: the design's paper size goes with each job, so a different roll
+  only needs the matching design (it used to print at the size the queue was set up with). In the
+  designer, a custom paper that matched the label follows when the label is resized.
 - API: `GET /api/v1/print` (status and printers), `POST /api/v1/print` (`html`, `title`, `copies`).
 - Enable with `SPOOLMAN_PDF_RENDERER_URL=http://gotenberg:3000`, a `gotenberg/gotenberg:8`
   service, and the host's `/run/cups` mounted into the Spoolman container (see below).

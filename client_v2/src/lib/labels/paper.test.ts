@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutMargin, sheetGrid } from './paper';
+import { layoutForLabelSize, layoutMargin, sheetGrid } from './paper';
 import { DEFAULT_LAYOUT, type PrintLayout } from './types';
 
 // Issue #1149: a QL-700 preset carried over from v1, which allowed margins down
@@ -14,6 +14,28 @@ const ql700: PrintLayout = {
 	margin: { t: -20, b: -20, l: -20, r: -20 },
 	safe: { t: 1.5, b: 1.5, l: 0, r: 0 }
 };
+
+describe('layoutForLabelSize', () => {
+	const roll: PrintLayout = { ...DEFAULT_LAYOUT, paper: 'custom', custom: { w: 57.15, h: 31.75 } };
+	const from = { w: 57.15, h: 31.75 };
+	const to = { w: 38.1, h: 31.75 };
+
+	it('keeps a roll the size of its label', () => {
+		expect(layoutForLabelSize(roll, from, to).custom).toEqual(to);
+	});
+
+	it('follows in landscape too', () => {
+		const landscape = { ...roll, landscape: true, custom: { w: 31.75, h: 57.15 } };
+		expect(layoutForLabelSize(landscape, from, to).custom).toEqual({ w: 31.75, h: 38.1 });
+	});
+
+	it('leaves sheets and other paper sizes alone', () => {
+		const letter: PrintLayout = { ...roll, paper: 'Letter' };
+		expect(layoutForLabelSize(letter, from, to)).toBe(letter);
+		const bigger = { ...roll, custom: { w: 100, h: 100 } };
+		expect(layoutForLabelSize(bigger, from, to)).toBe(bigger);
+	});
+});
 
 describe('layoutMargin', () => {
 	it('clamps negative margins to zero', () => {

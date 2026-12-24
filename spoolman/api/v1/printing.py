@@ -165,6 +165,8 @@ async def print_document(
                     message=f"{printer} is a P-touch tape printer: it can only print labels from the Labels pages.",
                 ).model_dump(),
             )
+        target = next(p for p in printers if p.name == printer)
+        media = printing.label_media(body.html) if printing.is_roll_label_printer(target) else None
         pdf = await printing.html_to_pdf(body.html)
         job_id = await printing.print_pdf(
             printer,
@@ -172,11 +174,19 @@ async def print_document(
             title=body.title,
             copies=body.copies,
             first_page_first=body.first_page_first,
+            media=media,
         )
     except printing.PrintingError as e:
         logger.warning("Printing failed: %s", e)
         return JSONResponse(status_code=503, content=Message(message=str(e)).model_dump())
-    logger.info("Sent %r to %s as job %d (%d bytes PDF).", body.title, printer, job_id, len(pdf))
+    logger.info(
+        "Sent %r to %s as job %d (%d bytes PDF, size %s).",
+        body.title,
+        printer,
+        job_id,
+        len(pdf),
+        media or "as set on the queue",
+    )
     return PrintResult(job_id=job_id, printer=printer, pages_pdf_bytes=len(pdf))
 
 
