@@ -50,6 +50,28 @@ def test_matches_the_windows_driver() -> None:
     assert set(differ) <= {40, HEADER_SIZE + 4 + 4 + 14}
 
 
+@pytest.mark.parametrize("high_res", [False, True])
+def test_matches_the_windows_driver_on_12mm(high_res: bool) -> None:  # noqa: FBT001
+    # A black box on 12 mm tape, from the same driver.
+    name = "ptouch_d610bt_driver_12mm_high.prn" if high_res else "ptouch_d610bt_driver_12mm.prn"
+    driver = DRIVER_LABEL.with_name(name).read_bytes()
+    ours = build_job([_bitmap_from_lines(_driver_lines(driver))], 12, Options(high_res=high_res))
+    assert len(ours) == len(driver)
+    differ = [i for i in range(len(ours)) if ours[i] != driver[i]]
+    assert set(differ) <= {40, HEADER_SIZE + 4 + 4 + 14}
+
+
+# The code and width the driver puts in the header for each of its tapes.
+@pytest.mark.parametrize(
+    ("tape", "code", "width"),
+    [(3.5, 7, 4), (6, 1, 6), (9, 2, 9), (12, 3, 12), (18, 4, 18), (24, 5, 24)],
+)
+def test_header_names_the_tape(tape: float, code: int, width: int) -> None:
+    job = build_job([_solid(4, 20)], tape, Options())
+    assert (job[8], job[55]) == (code, width)
+    assert job[job.index(b"\x1biz") + 5] == width
+
+
 def test_nearest_tape() -> None:
     assert nearest_tape(24) == 24
     assert nearest_tape(12.7) == 12

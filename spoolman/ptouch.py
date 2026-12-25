@@ -33,6 +33,10 @@ TAPES: dict[float, tuple[int, int]] = {
     24: (0, 128),
 }
 
+# Tape width (mm) -> the driver's own code for it in the block header. It has to agree with the
+# width byte: with another tape's code there, the job errors in the queue and nothing prints.
+TAPE_CODES: dict[float, int] = {3.5: 7, 6: 1, 9: 2, 12: 3, 18: 4, 24: 5}
+
 # Feed margin before/after each label: 14 dots = 2 mm at 180 dpi (the printer's minimum).
 MARGIN_DOTS = 14
 
@@ -103,14 +107,19 @@ def raster_lines(label: Bitmap, tape_mm: float) -> list[bytes]:
     return lines
 
 
-def _block_header(length: int, width_byte: int, *, high_res: bool) -> bytes:
+def _width_byte(tape_mm: float) -> int:
+    return 4 if tape_mm == 3.5 else int(tape_mm)  # noqa: PLR2004 - 3.5 mm is reported as 4
+
+
+def _block_header(length: int, tape_mm: float, *, high_res: bool) -> bytes:
     header = bytearray(HEADER_SIZE)
     header[0:4] = HEADER_SIZE.to_bytes(4, "little")
     header[4:8] = length.to_bytes(4, "little")  # the whole block, header included
-    header[8:16] = bytes([5, 1, 1, 1, 1, 0, 0, 0])
+    header[8:16] = bytes([TAPE_CODES[tape_mm], 1, 1, 1, 1, 0, 0, 0])
     header[16 : 16 + len(HEADER_NAME)] = HEADER_NAME
-    header[55] = width_byte
+    header[55] = _width_byte(tape_mm)
     header[56] = 0x09 if high_res else 0x01
+    header[70] = 0x01 if high_res else 0x00
     return bytes(header)
 
 
@@ -131,7 +140,7 @@ def _trim_feed(lines: list[bytes], margin: int) -> list[bytes]:
     return lines[start:end] or lines[:1]
 
 
-def _label_block(lines: list[bytes], width_byte: int, options: Options) -> bytes:
+def _label_block(lines: list[bytes], tape_mm: float, options: Options) -> bytes:
     various = (0x40 if options.auto_cut else 0) | (0x80 if options.mirror else 0)
     advanced = (
         (0 if options.chain_print else 0x08)  # 0x08: no chain printing (feed and cut the last label)
@@ -142,7 +151,7 @@ def _label_block(lines: list[bytes], width_byte: int, options: Options) -> bytes
     lines = _trim_feed(lines, margin)
     # Print information: valid flags (0x04 width, 0x80 recover; + 0x02 media in high
     # resolution, media 0x09), width, length (0 = continuous), raster line count, first page.
-    info = bytes([0x86, 0x09] if options.high_res else [0x84, 0x00]) + bytes([width_byte, 0x00])
+    info = bytes([0x86, 0x09] if options.high_res else [0x84, 0x00]) + bytes([_width_byte(tape_mm), 0x00])
     body = bytearray(b"\x1bia\x01" + b"\x1bi!\x01" + DRIVER_MAGIC)
     body += b"\x1biz" + info + len(lines).to_bytes(4, "little") + b"\x00\x00"
     body += b"\x1biM" + bytes([various]) + b"\x1biK" + bytes([advanced]) + DRIVER_SETUP
@@ -151,7 +160,7 @@ def _label_block(lines: list[bytes], width_byte: int, options: Options) -> bytes
     for line in lines:
         body += b"G" + len(line).to_bytes(2, "little") + line
     body += b"\x0c"
-    return _block_header(HEADER_SIZE + len(body), width_byte, high_res=options.high_res) + bytes(body)
+    return _block_header(HEADER_SIZE + len(body), tape_mm, high_res=options.high_res) + bytes(body)
 
 
 def build_job(labels: list[Bitmap], tape_mm: float, options: Options) -> bytes:
@@ -160,10 +169,9 @@ def build_job(labels: list[Bitmap], tape_mm: float, options: Options) -> bytes:
         raise PtouchError(f"Unsupported tape width: {tape_mm} mm.")
     if not labels:
         raise PtouchError("Nothing to print.")
-    width_byte = 4 if tape_mm == 3.5 else int(tape_mm)  # noqa: PLR2004 - 3.5 mm is reported as 4
     blocks = []
     for label in labels:
-        block = _label_block(raster_lines(label, tape_mm), width_byte, options)
+        block = _label_block(raster_lines(label, tape_mm), tape_mm, options)
         blocks += [block] * max(1, options.copies)
     return b"".join(blocks)
 
