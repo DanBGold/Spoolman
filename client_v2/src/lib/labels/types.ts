@@ -330,7 +330,7 @@ export function newDesign(id: string): LabelDesign {
 }
 
 /**
- * A fresh location label (Utilities → Location labels): the QR on the left and the
+ * A fresh location label (Labels → Location): the QR on the left and the
  * location in large type beside it. No logo in the QR, which holds only the location.
  */
 export function newLocationDesign(id: string): LabelDesign {

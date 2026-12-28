@@ -61,3 +61,17 @@ def test_not_modified_keeps_header(tmp_path: Path) -> None:
     r = client.get("/reports", headers={"If-None-Match": etag})
     assert r.status_code == 304
     assert r.headers["cache-control"] == "no-cache"
+
+
+def test_route_with_sub_routes_serves_its_own_document(tmp_path: Path) -> None:
+    # The build holds both labels.html and labels/: no redirect to the directory.
+    client = _client(tmp_path)
+    build = tmp_path / "build"
+    (build / "labels").mkdir()
+    (build / "labels.html").write_text("<h1>Labels</h1>")
+    (build / "labels" / "filament.html").write_text("<h1>Filament labels</h1>")
+    r = client.get("/labels?spools=5", follow_redirects=False)
+    assert (r.status_code, r.text) == (200, "<h1>Labels</h1>")
+    assert client.get("/labels/filament").text == "<h1>Filament labels</h1>"
+    # No page of its own at an old address: the app's fallback document handles it.
+    assert "__sveltekit" in client.get("/utilities/location-labels").text

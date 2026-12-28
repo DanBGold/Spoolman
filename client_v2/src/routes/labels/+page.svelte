@@ -7,4 +7,4 @@
 	<title>{m['documentTitle.labels.list']()}</title>
 </svelte:head>
 
-<LabelWorkspace />
+<LabelWorkspace kind="spool" />

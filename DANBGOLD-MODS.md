@@ -55,9 +55,10 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   phone's own camera app can't open these; the Custom URL encoding with a full address still can.
 
 ### Location labels and scanning a spool into a location
-- A **Utilities** menu after Settings, with **Location labels** (`/utilities/location-labels`):
-  design labels for storage locations, kept apart from the spool and filament designs on the Labels
-  page. Fields: `{location}` and, when locations are built from extra fields, one per location
+- The Labels page has three tabs, **Spool**, **Filament** and **Location** (`/labels`,
+  `/labels/filament`, `/labels/location`), each with its own designs. A new design belongs to the tab
+  it was made on. The old `/utilities/location-labels` address forwards to the Location tab.
+- The **Location** tab designs labels for storage locations. Fields: `{location}` and, when locations are built from extra fields, one per location
   field (e.g. `{location.room}`, `{location.rack}`). The Print tab has a form with one box per
   location field (a dropdown for choice fields); it warns about a field skipped before a filled
   one, or a value that doesn't fit its field, since such a label wouldn't scan back correctly.

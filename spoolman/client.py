@@ -4,6 +4,7 @@ import json
 import logging
 import mimetypes
 import os
+import stat
 from collections.abc import MutableMapping
 from pathlib import Path
 from typing import Any, Union
@@ -256,5 +257,12 @@ class SinglePageApplication(StaticFiles):
                     return (route_full, route_stat)
             # Otherwise, they did look for a document, lead them to the fallback document
             return super().lookup_path(self.fallback_document)
+
+        # A route with sub-routes ("/labels" and "/labels/filament") has both a document and a
+        # directory. StaticFiles would redirect to the directory; serve the route's document.
+        if path and stat.S_ISDIR(stat_result.st_mode):
+            route_full, route_stat = super().lookup_path(path + ".html")
+            if route_stat is not None:
+                return (route_full, route_stat)
 
         return (full_path, stat_result)

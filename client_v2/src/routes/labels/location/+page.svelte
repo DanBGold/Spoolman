@@ -7,4 +7,4 @@
 	<title>{m['documentTitle.utilities.locationLabels']()}</title>
 </svelte:head>
 
-<LabelWorkspace location />
+<LabelWorkspace kind="location" />

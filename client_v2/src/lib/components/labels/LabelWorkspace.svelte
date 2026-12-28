@@ -1,28 +1,36 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
 	import Button from '$components/Button.svelte';
 	import LabelDesigner from '$components/labels/LabelDesigner.svelte';
 	import PrintLayoutPanel from '$components/labels/PrintLayoutPanel.svelte';
 	import { labelDesigns } from '$lib/stores/labelDesigns.svelte';
-	import { labelKind, setDesignKind, type LabelDesign } from '$lib/labels/types';
+	import { labelKind, type LabelDesign, type LabelKind } from '$lib/labels/types';
 	import * as m from '$lib/paraglide/messages';
 	import { settings } from '$lib/stores/settings.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
 
 	interface Props {
-		/** Location labels (Utilities → Location labels) instead of spool and filament labels. */
-		location?: boolean;
+		/** What the labels are for: the tab of the Labels page this is. */
+		kind: LabelKind;
 	}
-	let { location = false }: Props = $props();
+	let { kind }: Props = $props();
 
-	// Location label designs live under Utilities, the rest on the Labels page.
-	const designs = $derived(labelDesigns.designs.filter((d) => (labelKind(d) === 'location') === location));
+	// Each tab is a page of its own, so leaving one asks about unsaved changes.
+	const kindTabs = [
+		{ kind: 'spool', href: '/labels', label: m['labels.typeSpool'] },
+		{ kind: 'filament', href: '/labels/filament', label: m['labels.typeFilament'] },
+		{ kind: 'location', href: '/labels/location', label: m['labels.typeLocation'] }
+	] as const;
+
+	const location = $derived(kind === 'location');
+	const designs = $derived(labelDesigns.designs.filter((d) => labelKind(d) === kind));
 
 	// Spool ids to pre-select in the print tab (deep-link, e.g. /labels?spools=1,2).
 	const preselected = $derived(
-		(location ? '' : ($page.url.searchParams.get('spools') ?? ''))
+		(kind === 'spool' ? ($page.url.searchParams.get('spools') ?? '') : '')
 			.split(',')
 			.map((s) => parseInt(s, 10))
 			.filter((n) => Number.isFinite(n))
@@ -54,15 +62,13 @@
 		}
 	}
 
-	/** Design to open first. Arriving with spools to print needs a spool design (a
-	 * filament design would show filaments instead), preferably the last one used. */
+	/** Design to open first. Arriving with spools to print prefers the last one used. */
 	function initialDesignId(): string | null {
 		const list = designs;
 		if (list.length === 0) return null;
 		if (untrack(() => preselected).length > 0) {
-			const spoolDesigns = list.filter((d) => (d.kind ?? 'spool') === 'spool');
 			const last = readLastSpoolDesign();
-			const pick = spoolDesigns.find((d) => d.id === last) ?? spoolDesigns[0];
+			const pick = list.find((d) => d.id === last);
 			if (pick) return pick.id;
 		}
 		return list[0].id;
@@ -78,7 +84,7 @@
 	});
 
 	$effect(() => {
-		if (working && (working.kind ?? 'spool') === 'spool' && selectedId) {
+		if (working && kind === 'spool' && selectedId) {
 			const id = selectedId;
 			try {
 				localStorage.setItem(LAST_SPOOL_DESIGN_KEY, id);
@@ -135,7 +141,7 @@
 
 	async function newDesign() {
 		if (!okToDiscard()) return;
-		const d = await labelDesigns.create(location);
+		const d = await labelDesigns.create(kind);
 		selectDesign(d.id);
 		tab = 'design';
 	}
@@ -174,8 +180,23 @@
 
 <div class="page scroll-y">
 	<div class="wrap">
-		<div class="title">{location ? m['utilities.locationLabels.title']() : m['labels.designerTitle']()}</div>
-		<div class="subtitle">{location ? m['utilities.locationLabels.desc']() : m['labels.designerDesc']()}</div>
+		<div class="title">{m['labels.designerTitle']()}</div>
+		<nav class="tabs kinds" aria-label={m['labels.labelType']()}>
+			{#each kindTabs as t (t.kind)}
+				<a
+					href={resolve(t.href)}
+					class:active={t.kind === kind}
+					aria-current={t.kind === kind ? 'page' : undefined}>{t.label()}</a
+				>
+			{/each}
+		</nav>
+		<div class="subtitle">
+			{location
+				? m['utilities.locationLabels.desc']()
+				: kind === 'filament'
+					? m['labels.filamentDesc']()
+					: m['labels.designerDesc']()}
+		</div>
 
 		<div class="toolbar">
 			<select
@@ -210,21 +231,7 @@
 
 		{#if working}
 			<div class="type-row">
-				{#if !location}
-					<span class="type-label">{m['labels.labelType']()}</span>
-					<div class="seg">
-						<button
-							class:active={(working.kind ?? 'spool') === 'spool'}
-							onclick={() => working && setDesignKind(working, 'spool')}>{m['labels.typeSpool']()}</button
-						>
-						<button
-							class:active={working.kind === 'filament'}
-							onclick={() => working && setDesignKind(working, 'filament')}
-							>{m['labels.typeFilament']()}</button
-						>
-					</div>
-					<span class="type-hint">{m['labels.typeHint']()}</span>
-				{:else}
+				{#if location}
 					<span class="type-hint">{m['utilities.locationLabels.hint']()}</span>
 				{/if}
 				<span class="type-label">{m['labels.units']()}</span>
@@ -287,7 +294,7 @@
 	.subtitle {
 		color: var(--text-dim);
 		font-size: 13px;
-		margin: 6px 0 20px;
+		margin: 14px 0 20px;
 		max-width: 640px;
 		line-height: 1.5;
 	}
@@ -365,6 +372,10 @@
 		margin-bottom: 20px;
 		border-bottom: 1px solid var(--border);
 	}
+	.tabs.kinds {
+		margin: 14px 0 0;
+	}
+	.tabs a,
 	.tabs button {
 		background: none;
 		border: none;
@@ -374,7 +385,17 @@
 		font-size: 13px;
 		cursor: pointer;
 		margin-bottom: -1px;
+		text-decoration: none;
 	}
+	.tabs.kinds a {
+		font-size: 14px;
+		padding: 9px 18px;
+	}
+	.tabs a:hover,
+	.tabs button:hover {
+		color: var(--text);
+	}
+	.tabs a.active,
 	.tabs button.active {
 		color: var(--accent-soft);
 		border-bottom-color: var(--accent);
