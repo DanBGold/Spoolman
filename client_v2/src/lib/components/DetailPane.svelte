@@ -120,6 +120,10 @@
 			// snapping back to rest first.
 			dragY = sheetH;
 			onclose?.();
+			// Closing can be called off (unsaved changes): then bring the sheet back.
+			setTimeout(() => {
+				if (open && !dragging) dragY = 0;
+			}, 400);
 		} else {
 			dragY = 0;
 		}

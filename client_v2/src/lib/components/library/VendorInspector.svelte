@@ -22,16 +22,24 @@
 	import { classifyDeleteFailure, planVendorDelete } from '$lib/library/deletion';
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import LogoPicker from '$lib/components/labels/LogoPicker.svelte';
-	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
-	import { trackSave } from '$lib/utils/autosave';
+	import { withEdits } from '$lib/library/edits';
+	import { PanelEdits, editsToPatch } from '$lib/library/panelEdits.svelte';
+	import DuplicateVendorDialog from './DuplicateVendorDialog.svelte';
+	import EditBar from './EditBar.svelte';
+	import EditFields from './EditFields.svelte';
 	import * as m from '$lib/paraglide/messages';
 
-	let { vendor }: { vendor: Vendor } = $props();
+	let { vendor: saved }: { vendor: Vendor } = $props();
+
+	const edits = new PanelEdits<Vendor>('vendor', () => saved.id);
+	/** The manufacturer with the unsaved edits applied: what the panel shows. */
+	let vendor = $derived(withEdits(saved, edits.current));
+	const { set } = edits;
 
 	// Depend on the primitive id (via $derived) — not `vendor` itself — so the
 	// fetch's own cache upsert (which replaces the `vendor` prop object) doesn't
 	// re-trigger this effect in an infinite loop.
-	let vendorId = $derived(vendor.id);
+	let vendorId = $derived(saved.id);
 	let filaments = $state<Filament[]>([]);
 	// Bumped by live filament events. The list below is fetched server-side rather
 	// than read from the cache, so it needs an explicit nudge — and the delete
@@ -63,23 +71,18 @@
 			.toUpperCase()
 	);
 
-	const saver = makeSaver<string, Partial<Vendor>>((id, patch) =>
-		trackSave(spoolSource.saveVendor(id, patch))
-	);
-	$effect(() => () => saver.flush());
+	const save = () => edits.save((sent) => spoolSource.saveVendor(saved.id, editsToPatch(sent)));
 
-	function set(patch: Partial<Vendor>) {
-		inventory.patchVendor(vendor.id, patch);
-		saver.push(vendor.id, patch);
+	// The manufacturer being duplicated, unsaved edits included, while its new name is asked for.
+	let copying = $state.raw<Vendor | null>(null);
+	function duplicate() {
+		edits.leaveField();
+		copying = vendor;
 	}
-
-	const extraSaver = makeExtraSaver(
-		() => vendor.id,
-		(id, e) => inventory.patchVendor(id, { extra: e }),
-		(id, p) => trackSave(spoolSource.saveVendor(id, { extra: p })),
-		() => vendor.extra
-	);
-	$effect(() => () => extraSaver.flush());
+	function showCopy(copy: Vendor) {
+		// Stay with changes that aren't saved yet.
+		if (!edits.dirty) params.openSearchResult('vendor', copy.id);
+	}
 
 	// --- delete -------------------------------------------------------------
 
@@ -103,18 +106,18 @@
 
 	async function remove() {
 		deleting = true;
-		// The pending edit belongs to a vendor that is about to stop existing.
-		saver.cancel();
-		extraSaver.cancel();
 		try {
-			await spoolSource.deleteVendor(vendor.id);
+			await spoolSource.deleteVendor(saved.id);
+			// Nothing left to save them to, so don't ask about them.
+			edits.drop();
 			toasts.success(m['inspector.delete.vendorDone']());
 			params.clearSelection();
 		} catch (e) {
 			console.error('Failed to delete manufacturer', e);
 			if (classifyDeleteFailure(e) === 'gone') {
 				toasts.error(m['inspector.delete.errorGone']());
-				inventory.removeVendor(vendor.id);
+				edits.drop();
+				inventory.removeVendor(saved.id);
 				params.clearSelection();
 			} else {
 				toasts.error(m['inspector.delete.errorUnknown']());
@@ -158,6 +161,8 @@
 		onclose={() => (confirmOpen = false)}
 	/>
 
+	<DuplicateVendorDialog source={copying} onclose={() => (copying = null)} oncreated={showCopy} />
+
 	{#snippet showAsList()}
 		<!-- By id, not name, so a namesake manufacturer stays out; it shows as a normal dismissable chip. -->
 		<a class="golist" href={params.catalogHref('filaments', [{ prop: 'vendorId', value: vendor.id }])}
@@ -167,41 +172,46 @@
 
 	<div class="grid">
 		<div class="col">
-			<SectionLabel>{m['filament.fields.vendor']()}</SectionLabel>
-			<FieldGrid labelWidth="140px">
-				<Field label={m['vendor.fields.name']()}>
-					<EditableField value={vendor.name} oninput={(v) => set({ name: v })} />
-				</Field>
-				<Field label={m['vendor.fields.emptySpoolWeight']()} help={m['vendor.fieldsHelp.emptySpoolWeight']()}>
-					<NumberInput
-						dense
-						unit="g"
-						step={10}
-						min={0}
-						width="200px"
-						value={vendor.emptyWeight}
-						onchange={(v) => set({ emptyWeight: Math.round(v) })}
-					/>
-				</Field>
-				{#if vendor.externalId}
-					<Field label={m['vendor.fields.externalId']()} mono>{vendor.externalId}</Field>
-				{/if}
-				<Field label={m['vendor.fields.labelLogo']()} help={m['vendor.fieldsHelp.labelLogo']()}>
-					<LogoPicker value={vendor.labelLogo ?? ''} onchange={(v) => set({ labelLogo: v || undefined })} />
-				</Field>
-				<Field label={m['vendor.fields.labelVendorLogo']()} help={m['vendor.fieldsHelp.labelVendorLogo']()}>
-					<LogoPicker
-						value={vendor.labelVendorLogo ?? ''}
-						onchange={(v) => set({ labelVendorLogo: v || undefined })}
-					/>
-				</Field>
-				<Field label={m['vendor.fields.registered']()}>{vendor.registeredLabel}</Field>
-				<Field label={m['vendor.fields.comment']()}>
-					<EditableField value={vendor.comment} linkify oninput={(v) => set({ comment: v })} />
-				</Field>
-			</FieldGrid>
+			<EditFields {edits}>
+				<SectionLabel>{m['filament.fields.vendor']()}</SectionLabel>
+				<FieldGrid labelWidth="140px">
+					<Field label={m['vendor.fields.name']()}>
+						<EditableField value={vendor.name} oninput={(v) => set({ name: v })} />
+					</Field>
+					<Field
+						label={m['vendor.fields.emptySpoolWeight']()}
+						help={m['vendor.fieldsHelp.emptySpoolWeight']()}
+					>
+						<NumberInput
+							dense
+							unit="g"
+							step={10}
+							min={0}
+							width="200px"
+							value={vendor.emptyWeight}
+							onchange={(v) => set({ emptyWeight: Math.round(v) })}
+						/>
+					</Field>
+					{#if vendor.externalId}
+						<Field label={m['vendor.fields.externalId']()} mono>{vendor.externalId}</Field>
+					{/if}
+					<Field label={m['vendor.fields.labelLogo']()} help={m['vendor.fieldsHelp.labelLogo']()}>
+						<LogoPicker value={vendor.labelLogo ?? ''} onchange={(v) => set({ labelLogo: v || undefined })} />
+					</Field>
+					<Field label={m['vendor.fields.labelVendorLogo']()} help={m['vendor.fieldsHelp.labelVendorLogo']()}>
+						<LogoPicker
+							value={vendor.labelVendorLogo ?? ''}
+							onchange={(v) => set({ labelVendorLogo: v || undefined })}
+						/>
+					</Field>
+					<Field label={m['vendor.fields.registered']()}>{vendor.registeredLabel}</Field>
+					<Field label={m['vendor.fields.comment']()}>
+						<EditableField value={vendor.comment} linkify oninput={(v) => set({ comment: v })} />
+					</Field>
+				</FieldGrid>
 
-			<ExtraFieldsSection entity="vendor" extra={vendor.extra} onchange={extraSaver.change} manage />
+				<ExtraFieldsSection entity="vendor" extra={vendor.extra} onchange={edits.setExtra} manage />
+			</EditFields>
 		</div>
 		<div class="col">
 			<SectionLabel right={filaments.length ? showAsList : undefined}>{m['filament.filament']()}</SectionLabel
@@ -222,9 +232,16 @@
 			</div>
 		</div>
 	</div>
+
+	<EditBar {edits} onsave={save} onduplicate={duplicate} />
 </div>
 
 <style>
+	.insp {
+		display: flex;
+		flex-direction: column;
+		min-height: 100%;
+	}
 	.head {
 		display: flex;
 		align-items: center;

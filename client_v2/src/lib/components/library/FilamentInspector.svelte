@@ -7,7 +7,6 @@
 	import Button from '../Button.svelte';
 	import ConfirmDialog from '../ConfirmDialog.svelte';
 	import Plus from '@lucide/svelte/icons/plus';
-	import Copy from '@lucide/svelte/icons/copy';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Square from '@lucide/svelte/icons/square';
 	import SquareCheck from '@lucide/svelte/icons/square-check';
@@ -40,11 +39,18 @@
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { loadMaterials } from '$lib/data/materials';
 	import { live } from '$lib/api/live';
-	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
-	import { trackSave } from '$lib/utils/autosave';
+	import { withEdits } from '$lib/library/edits';
+	import { PanelEdits, editsToPatch } from '$lib/library/panelEdits.svelte';
+	import EditBar from './EditBar.svelte';
+	import EditFields from './EditFields.svelte';
 	import * as m from '$lib/paraglide/messages';
 
-	let { filament }: { filament: Filament } = $props();
+	let { filament: saved }: { filament: Filament } = $props();
+
+	const edits = new PanelEdits<Filament>('filament', () => saved.id);
+	/** The filament with the unsaved edits applied: what the panel shows. */
+	let filament = $derived(withEdits(saved, edits.current));
+	const { set } = edits;
 
 	// Undefined when the filament has no manufacturer set (or it isn't cached yet) —
 	// the display falls back to a plain "no manufacturer" note instead of a link.
@@ -80,7 +86,7 @@
 	// Depend on the primitive id (via $derived) — not `filament` itself — so the
 	// fetch's own cache upsert (which replaces the `filament` prop object) doesn't
 	// re-trigger this effect in an infinite loop.
-	let filamentId = $derived(filament.id);
+	let filamentId = $derived(saved.id);
 	const SPOOL_PAGE = 100;
 	let spools = $state<Spool[]>([]);
 	// Bumped by live spool events so adding/removing/editing a spool refetches
@@ -139,23 +145,12 @@
 		return () => ctrl.abort();
 	});
 
-	const saver = makeSaver<string, Partial<Filament>>((id, patch) =>
-		trackSave(spoolSource.saveFilament(id, patch))
-	);
-	$effect(() => () => saver.flush());
-
-	function set(patch: Partial<Filament>) {
-		inventory.patchFilament(filament.id, patch);
-		saver.push(filament.id, patch);
+	const save = () => edits.save((sent) => spoolSource.saveFilament(saved.id, editsToPatch(sent)));
+	/** Opens the add form on a new filament like this one, unsaved edits included. */
+	function duplicate() {
+		edits.leaveField();
+		ui.openDuplicateModal(filament);
 	}
-
-	const extraSaver = makeExtraSaver(
-		() => filament.id,
-		(id, e) => inventory.patchFilament(id, { extra: e }),
-		(id, p) => trackSave(spoolSource.saveFilament(id, { extra: p })),
-		() => filament.extra
-	);
-	$effect(() => () => extraSaver.flush());
 
 	// --- delete -------------------------------------------------------------
 
@@ -200,12 +195,10 @@
 
 	async function remove() {
 		deleting = true;
-		// The edit that is still in flight belongs to a filament that is about to
-		// stop existing — dropping it avoids a PATCH that can only 404.
-		saver.cancel();
-		extraSaver.cancel();
 		try {
-			await spoolSource.deleteFilament(filament.id);
+			await spoolSource.deleteFilament(saved.id);
+			// Nothing left to save them to, so don't ask about them.
+			edits.drop();
 			toasts.success(m['inspector.delete.filamentDone']());
 			params.clearSelection();
 		} catch (e) {
@@ -218,7 +211,8 @@
 				revision++; // recount, so the dialog tells the truth next time
 			} else if (failure === 'gone') {
 				toasts.error(m['inspector.delete.errorGone']());
-				inventory.removeFilament(filament.id);
+				edits.drop();
+				inventory.removeFilament(saved.id);
 				params.clearSelection();
 			} else {
 				toasts.error(m['inspector.delete.errorUnknown']());
@@ -260,19 +254,10 @@
 			<Button onclick={() => ui.openAddModal(filament.id)}
 				><Plus size={15} /> {m['inspector.addSpoolsOfThis']()}</Button
 			>
-			<!-- Duplicating and deleting are occasional, so they sit apart as quiet icons
-			     and leave the end of the row to the one action this panel is really for.
-			     Buying the same filament in another colour is common enough to stay a
-			     shortcut here rather than hide behind a menu. Delete stays enabled when
-			     spools block it: the dialog then explains why, which a greyed-out button
-			     never could. -->
+			<!-- Deleting is occasional, so it sits apart as a quiet icon and leaves the row to
+			     the one action this panel is really for. It stays enabled when spools block it:
+			     the dialog then explains why, which a greyed-out button never could. -->
 			<span class="sep" aria-hidden="true"></span>
-			<Button
-				variant="ghost"
-				title={m['inspector.duplicateFilament']()}
-				ariaLabel={m['inspector.duplicateFilament']()}
-				onclick={() => ui.openDuplicateModal(filament.id)}><Copy size={15} /></Button
-			>
 			<Button
 				variant="danger-ghost"
 				title={m['inspector.delete.filament']()}
@@ -297,7 +282,7 @@
 
 	<ChangeVendorModal
 		open={changeVendorOpen}
-		{filament}
+		filament={saved}
 		current={vendor}
 		onclose={() => (changeVendorOpen = false)}
 	/>
@@ -347,132 +332,134 @@
 
 	<div class="grid">
 		<div class="col">
-			<SectionLabel>{m['inspector.specs']()}</SectionLabel>
-			<FieldGrid>
-				<Field label={m['filament.fields.name']()}>
-					<EditableField value={filament.name} oninput={(v) => set({ name: v })} />
-				</Field>
-				<Field label={m['filament.fields.material']()}>
-					<Combobox
-						value={filament.material}
-						options={materialNames}
-						underline
-						oninput={(v) => set({ material: v })}
-					/>
-				</Field>
-				<Field label={m['filament.fields.colorHex']()}>
-					{#key filament.id}
-						<ColorEditor
-							colors={filament.colors}
-							direction={filament.multiColorDirection}
-							onchange={(v) => set({ colors: v.colors, multiColorDirection: v.direction })}
-							td={filament.td}
-							ontd={(v) => set({ td: v })}
+			<EditFields {edits}>
+				<SectionLabel>{m['inspector.specs']()}</SectionLabel>
+				<FieldGrid>
+					<Field label={m['filament.fields.name']()}>
+						<EditableField value={filament.name} oninput={(v) => set({ name: v })} />
+					</Field>
+					<Field label={m['filament.fields.material']()}>
+						<Combobox
+							value={filament.material}
+							options={materialNames}
+							underline
+							oninput={(v) => set({ material: v })}
 						/>
-					{/key}
-				</Field>
-				<Field label={m['filament.fields.diameter']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit="mm"
-						step={0.05}
-						min={0}
-						value={filament.diameter}
-						onchange={(v) => set({ diameter: v || filament.diameter })}
-					/>
-				</Field>
-				<Field label={m['filament.fields.density']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit="g/cm³"
-						step={0.01}
-						min={0}
-						value={filament.density}
-						onchange={(v) => set({ density: v || filament.density })}
-					/>
-				</Field>
-				<Field label={m['filament.fields.weight']()} help={m['filament.fieldsHelp.weight']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit="g"
-						step={50}
-						min={0}
-						value={filament.weight}
-						onchange={(v) => set({ weight: v || filament.weight })}
-					/>
-				</Field>
-				<!-- The manufacturer's empty-spool weight is what a new filament of theirs
+					</Field>
+					<Field label={m['filament.fields.colorHex']()}>
+						{#key filament.id}
+							<ColorEditor
+								colors={filament.colors}
+								direction={filament.multiColorDirection}
+								onchange={(v) => set({ colors: v.colors, multiColorDirection: v.direction })}
+								td={filament.td}
+								ontd={(v) => set({ td: v })}
+							/>
+						{/key}
+					</Field>
+					<Field label={m['filament.fields.diameter']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit="mm"
+							step={0.05}
+							min={0}
+							value={filament.diameter}
+							onchange={(v) => set({ diameter: v || filament.diameter })}
+						/>
+					</Field>
+					<Field label={m['filament.fields.density']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit="g/cm³"
+							step={0.01}
+							min={0}
+							value={filament.density}
+							onchange={(v) => set({ density: v || filament.density })}
+						/>
+					</Field>
+					<Field label={m['filament.fields.weight']()} help={m['filament.fieldsHelp.weight']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit="g"
+							step={50}
+							min={0}
+							value={filament.weight}
+							onchange={(v) => set({ weight: v || filament.weight })}
+						/>
+					</Field>
+					<!-- The manufacturer's empty-spool weight is what a new filament of theirs
 				     starts from, so name it as the default here and mark the row when this
 				     filament has since gone its own way. -->
-				<Field label={m['filament.fields.spoolWeight']()} help={m['filament.fieldsHelp.spoolWeight']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit="g"
-						step={10}
-						min={0}
-						placeholder={vendor?.emptyWeight
-							? m['inspector.defaultFrom.manufacturer']({ value: String(vendor.emptyWeight) })
-							: '—'}
-						value={filament.spoolWeight ?? ''}
-						onchange={(v) => set({ spoolWeight: v })}
-						onclear={() => set({ spoolWeight: undefined })}
-					/>
-					{#if tareOverride}<OverrideMark label={tareOverride} />{/if}
-				</Field>
-				<Field label={m['filament.fields.settingsExtruderTemp']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit="°C"
-						step={5}
-						min={0}
-						value={filament.nozzleTemp}
-						onchange={(v) => set({ nozzleTemp: Math.round(v) })}
-					/>
-				</Field>
-				<Field label={m['filament.fields.settingsBedTemp']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit="°C"
-						step={5}
-						min={0}
-						value={filament.bedTemp}
-						onchange={(v) => set({ bedTemp: Math.round(v) })}
-					/>
-				</Field>
-				<Field label={m['filament.fields.price']()}>
-					<NumberInput
-						dense
-						width="200px"
-						unit={settings.currency}
-						step={1}
-						min={0}
-						value={filament.price}
-						onchange={(v) => set({ price: v })}
-					/>
-				</Field>
-				<Field label={m['filament.fields.articleNumber']()} help={m['filament.fieldsHelp.articleNumber']()}>
-					<EditableField
-						value={filament.articleNumber ?? ''}
-						mono
-						oninput={(v) => set({ articleNumber: v })}
-					/>
-				</Field>
-				{#if filament.externalId}
-					<Field label={m['filament.fields.externalId']()} mono>{filament.externalId}</Field>
-				{/if}
-				<Field label={m['filament.fields.registered']()}>{filament.registeredLabel}</Field>
-				<Field label={m['filament.fields.comment']()}>
-					<EditableField value={filament.comment} linkify oninput={(v) => set({ comment: v })} />
-				</Field>
-			</FieldGrid>
+					<Field label={m['filament.fields.spoolWeight']()} help={m['filament.fieldsHelp.spoolWeight']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit="g"
+							step={10}
+							min={0}
+							placeholder={vendor?.emptyWeight
+								? m['inspector.defaultFrom.manufacturer']({ value: String(vendor.emptyWeight) })
+								: '—'}
+							value={filament.spoolWeight ?? ''}
+							onchange={(v) => set({ spoolWeight: v })}
+							onclear={() => set({ spoolWeight: undefined })}
+						/>
+						{#if tareOverride}<OverrideMark label={tareOverride} />{/if}
+					</Field>
+					<Field label={m['filament.fields.settingsExtruderTemp']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit="°C"
+							step={5}
+							min={0}
+							value={filament.nozzleTemp}
+							onchange={(v) => set({ nozzleTemp: Math.round(v) })}
+						/>
+					</Field>
+					<Field label={m['filament.fields.settingsBedTemp']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit="°C"
+							step={5}
+							min={0}
+							value={filament.bedTemp}
+							onchange={(v) => set({ bedTemp: Math.round(v) })}
+						/>
+					</Field>
+					<Field label={m['filament.fields.price']()}>
+						<NumberInput
+							dense
+							width="200px"
+							unit={settings.currency}
+							step={1}
+							min={0}
+							value={filament.price}
+							onchange={(v) => set({ price: v })}
+						/>
+					</Field>
+					<Field label={m['filament.fields.articleNumber']()} help={m['filament.fieldsHelp.articleNumber']()}>
+						<EditableField
+							value={filament.articleNumber ?? ''}
+							mono
+							oninput={(v) => set({ articleNumber: v })}
+						/>
+					</Field>
+					{#if filament.externalId}
+						<Field label={m['filament.fields.externalId']()} mono>{filament.externalId}</Field>
+					{/if}
+					<Field label={m['filament.fields.registered']()}>{filament.registeredLabel}</Field>
+					<Field label={m['filament.fields.comment']()}>
+						<EditableField value={filament.comment} linkify oninput={(v) => set({ comment: v })} />
+					</Field>
+				</FieldGrid>
 
-			<ExtraFieldsSection entity="filament" extra={filament.extra} onchange={extraSaver.change} manage />
+				<ExtraFieldsSection entity="filament" extra={filament.extra} onchange={edits.setExtra} manage />
+			</EditFields>
 
 			<TagsSection kind="filament" id={filament.id} tags={filament.tags} />
 		</div>
@@ -486,9 +473,16 @@
 			/>
 		</div>
 	</div>
+
+	<EditBar {edits} onsave={save} onduplicate={duplicate} />
 </div>
 
 <style>
+	.insp {
+		display: flex;
+		flex-direction: column;
+		min-height: 100%;
+	}
 	.head {
 		display: flex;
 		align-items: center;

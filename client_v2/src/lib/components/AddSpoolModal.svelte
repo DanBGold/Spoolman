@@ -9,12 +9,13 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import ExtraFieldsSection from './ExtraFieldsSection.svelte';
 	import NewFilamentCards from './NewFilamentCards.svelte';
-	import type { Filament, Extra, MultiColorDirection } from '$lib/types';
+	import type { Filament, Extra, MultiColorDirection, Spool } from '$lib/types';
 	import { inventory } from '$lib/stores/inventory.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
 	import { serverInfo } from '$lib/stores/serverInfo.svelte';
 	import { slotGuard } from '$lib/stores/slotGuard.svelte';
 	import { spoolSource } from '$lib/api/spoolSource';
+	import { toasts } from '$lib/stores/toasts.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
 	import type { EntityType } from '$lib/api/fields';
 	import { externalColors, externalDirection, type ExternalFilament } from '$lib/api/external';
@@ -39,10 +40,21 @@
 		/** When set, open straight to step 2 with this local filament chosen. */
 		presetFilamentId?: string | null;
 		/** When set, open straight to step 2 on a new filament copied from this one. */
-		duplicateFilamentId?: string | null;
+		duplicateFilament?: Filament | null;
+		/** When set, open straight to step 2 with the spool form filled in like this spool. */
+		duplicateSpool?: Spool | null;
+		/** `duplicateSpool` comes without its location, which is a printer slot. */
+		slotLeftOut?: boolean;
 		onclose?: () => void;
 	}
-	let { open, presetFilamentId = null, duplicateFilamentId = null, onclose }: Props = $props();
+	let {
+		open,
+		presetFilamentId = null,
+		duplicateFilament = null,
+		duplicateSpool = null,
+		slotLeftOut = false,
+		onclose
+	}: Props = $props();
 
 	// A chosen filament is one from the local catalog, a SpoolmanDB entry, or —
 	// when `creating` — a brand-new filament described by the `nf` form.
@@ -61,6 +73,8 @@
 	// The filament the current new-filament form was copied from, if any. Drives
 	// the "duplicate of X" heading, the rename nudge, and the extra-field carry-over.
 	let cloneSource = $state<Filament | null>(null);
+	// The number of the spool the spool form was copied from, if any.
+	let copiedSpoolId = $state<number | null>(null);
 
 	// New-filament fields, drawn by NewFilamentCards. The weight/spool weight/price
 	// this flow would put on the filament are `netWeight`/`spoolWeight`/`price`
@@ -148,9 +162,11 @@
 			if (presetFilamentId) {
 				const f = inventory.filamentById(presetFilamentId);
 				if (f) choose({ source: 'catalog', filament: f });
-			} else if (duplicateFilamentId) {
-				const f = inventory.filamentById(duplicateFilamentId);
-				if (f) startDuplicate(f);
+			} else if (duplicateFilament) {
+				startDuplicate(duplicateFilament);
+			} else if (duplicateSpool) {
+				const f = inventory.filamentById(duplicateSpool.filamentId);
+				if (f) startSpoolCopy(duplicateSpool, f);
 			}
 		} else if (!open) {
 			initialized = false;
@@ -259,6 +275,7 @@
 	}
 
 	function resetSpoolForm() {
+		copiedSpoolId = null;
 		count = '1';
 		location = '';
 		lot = '';
@@ -284,6 +301,23 @@
 		price = p != null ? String(p) : '';
 		resetSpoolForm();
 		step = 2;
+	}
+
+	/**
+	 * Another spool like `s`: same filament, weights, price, lot, location, comment and
+	 * extra fields, all still editable. It starts full and unused; how much is left, the
+	 * dates and any linked tags belong to the original.
+	 */
+	function startSpoolCopy(s: Spool, f: Filament) {
+		choose({ source: 'catalog', filament: f });
+		copiedSpoolId = s.id;
+		if (s.initial) netWeight = String(s.initial);
+		if (s.spoolWeight != null) spoolWeight = String(s.spoolWeight);
+		if (s.price != null) price = String(s.price);
+		location = s.location;
+		lot = s.lot;
+		comment = s.comment;
+		extraValues = withDefaults('spool', { ...s.extra });
 	}
 
 	function startCreate() {
@@ -411,7 +445,10 @@
 			if (lastUsed) body.last_used = lastUsed;
 			if (Object.keys(extraValues).length) body.extra = extraValues;
 
-			for (let i = 0; i < n; i++) await spoolSource.createSpool(body);
+			const added: number[] = [];
+			for (let i = 0; i < n; i++) added.push((await spoolSource.createSpool(body)).id);
+			if (copiedSpoolId !== null)
+				toasts.success(m['add.spoolCopied']({ ids: added.map((id) => `#${id}`).join(', ') }));
 			if (andAnother && created) {
 				// Just added a brand-new filament: the overwhelmingly likely next entry
 				// is a sibling of it (the multi-colour shopping trip this flow exists
@@ -668,7 +705,14 @@
 					<!-- Spool section -->
 					<div class="sec-divider"></div>
 					<div class="ent-label standalone">{m['add.section.spool']()}</div>
-					<div class="ent-note">{m['add.section.spoolNote']()}</div>
+					{#if copiedSpoolId !== null}
+						<div class="ent-note">
+							{m['add.spoolCopyNote']({ id: String(copiedSpoolId) })}
+							{#if slotLeftOut}{m['add.spoolCopySlot']()}{/if}
+						</div>
+					{:else}
+						<div class="ent-note">{m['add.section.spoolNote']()}</div>
+					{/if}
 					{#if creating}
 						<!-- Weight, spool weight and price below are written to the new filament as
 						     well as to the spool, which is the one place in this layout where a

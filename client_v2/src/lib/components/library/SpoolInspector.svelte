@@ -32,7 +32,7 @@
 	import VendorSection from './VendorSection.svelte';
 	import ChangeFilamentModal from './ChangeFilamentModal.svelte';
 	import OverrideMark from './OverrideMark.svelte';
-	import type { ExtraPatch, Filament, Spool } from '$lib/types';
+	import type { Filament, Spool } from '$lib/types';
 	import { inventory } from '$lib/stores/inventory.svelte';
 	import { settings } from '$lib/stores/settings.svelte';
 	import * as params from '$lib/library/params';
@@ -41,14 +41,18 @@
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { classifyDeleteFailure } from '$lib/library/deletion';
 	import { toasts } from '$lib/stores/toasts.svelte';
-	import { makeSaver, makeExtraSaver } from '$lib/utils/saver';
 	import { trackSave } from '$lib/utils/autosave';
-	import { USED_EPSILON_GRAMS } from '$lib/api/map';
+	import { withSpoolEdits } from '$lib/library/spoolEdits';
+	import { PanelEdits, editsToPatch } from '$lib/library/panelEdits.svelte';
+	import EditBar from './EditBar.svelte';
+	import EditFields from './EditFields.svelte';
+	import { findOccupants } from '$lib/api/printer3d';
+	import { ui } from '$lib/stores/ui.svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import * as m from '$lib/paraglide/messages';
 
-	let { spool }: { spool: Spool } = $props();
+	let { spool: saved }: { spool: Spool } = $props();
 
 	const MISSING_FIL: Filament = {
 		id: '',
@@ -68,7 +72,38 @@
 		extra: {}
 	};
 
-	let filament = $derived(inventory.filamentById(spool.filamentId) ?? MISSING_FIL);
+	let filament = $derived(inventory.filamentById(saved.filamentId) ?? MISSING_FIL);
+
+	// --- editing --------------------------------------------------------------
+	// Nothing is stored until Save. The fields that belong together (the location ones
+	// above all, which halfway through can name another printer slot) go out as one change.
+	const edits = new PanelEdits<Spool>('spool', () => saved.id);
+	/** The spool with the unsaved edits applied: what the panel shows. */
+	let spool = $derived(withSpoolEdits(saved, edits.current, filament.weight));
+	let weightEdited = $derived(
+		['initial', 'remaining', 'spoolWeight'].some((field) => field in edits.current.fields)
+	);
+	const { set } = edits;
+
+	const save = () =>
+		edits.save(async (sent) => {
+			const id = saved.id;
+			const locationKeys = new Set(
+				fields
+					.get('spool')
+					.filter((f) => f.location)
+					.map((f) => f.key)
+			);
+			const moved = Object.fromEntries(Object.entries(sent.extra).filter(([key]) => locationKeys.has(key)));
+			// Called off because the printer slot is taken: the edits stay, still unsaved.
+			if (Object.keys(moved).length && !(await slotGuard.allow(id, moved))) return false;
+
+			const patch = editsToPatch(sent);
+			// The server works the used weight out from the spool's own full weight.
+			if (patch.remaining !== undefined && spool.initialOverride === undefined) patch.initial = spool.initial;
+			await spoolSource.saveSpool(id, patch);
+		});
+
 	// Undefined when the filament has no manufacturer set (or it isn't cached yet) —
 	// the display falls back to a plain "no manufacturer" note instead of a link.
 	let vendor = $derived(inventory.vendorById(filament.vendorId));
@@ -188,9 +223,30 @@
 	let adjustBusy = $state(false);
 	let adjustInfo = $derived(ADJUST_MODES.find((m) => m.key === adjustMode)!);
 
-	// Debounced persistence for inline field edits; optimistic cache patch first.
-	const saver = makeSaver<number, Partial<Spool>>((id, patch) => trackSave(spoolSource.saveSpool(id, patch)));
-	$effect(() => () => saver.flush());
+	// --- duplicate --------------------------------------------------------------
+	// Opens the add form filled in like this spool; nothing is added until it is confirmed.
+	let duplicating = $state(false);
+	async function duplicate() {
+		edits.leaveField();
+		if (duplicating) return;
+		duplicating = true;
+		const copy: Spool = { ...spool, extra: { ...spool.extra } };
+		let slotLeftOut = false;
+		try {
+			// A printer slot holds one spool, and this one is in it.
+			const found = await findOccupants(null, copy.extra);
+			if (found.spools.length) {
+				for (const key of found.location_fields) delete copy.extra[key];
+				slotLeftOut = true;
+			}
+		} catch (e) {
+			// Then the add form asks about the slot when the spool is added.
+			console.error('Failed to check the printer slot', e);
+		} finally {
+			duplicating = false;
+		}
+		ui.openDuplicateSpoolModal(copy, slotLeftOut);
+	}
 
 	function resetAdjustInput() {
 		adjustError = '';
@@ -244,93 +300,6 @@
 		});
 	}
 
-	function set(patch: Partial<Spool>) {
-		inventory.patchSpool(spool.id, patch);
-		saver.push(spool.id, patch);
-	}
-
-	/**
-	 * Set how much filament is left on the spool — what can be weighed, unlike how much
-	 * went into a new spool. The server works the used weight out from the spool's full
-	 * weight; like `setFullWeight`, the cache gets the same figures (and the unused flag)
-	 * straight away, and only the remaining weight is sent.
-	 */
-	function setRemainingWeight(v: number) {
-		const remaining = Math.max(0, v);
-		const usedWeight = spool.initial - remaining;
-		inventory.patchSpool(spool.id, {
-			remaining,
-			usedWeight,
-			unused: usedWeight < USED_EPSILON_GRAMS
-		});
-		saver.push(spool.id, { remaining });
-	}
-
-	/**
-	 * Set (or, with `undefined`, clear) the spool's own full weight.
-	 *
-	 * Not a plain `set`: the gauge and the remaining weight are computed from the
-	 * *effective* full weight, so the cache needs those refreshed too — mirroring
-	 * `Spool.from_db`'s formula, clamp included, the same way the filament fan-out
-	 * in the inventory store does. Only the override itself is sent, because
-	 * `remaining` maps to `remaining_weight`, which would rewrite the used weight.
-	 */
-	function setFullWeight(v: number | undefined) {
-		const effective = v ?? filament.weight;
-		inventory.patchSpool(spool.id, {
-			initialOverride: v,
-			initial: effective,
-			remaining: Math.max(effective - spool.usedWeight, 0)
-		});
-		saver.push(spool.id, { initial: v });
-	}
-
-	const extraSaver = makeExtraSaver(
-		() => spool.id,
-		(id, e) => inventory.patchSpool(id, { extra: e }),
-		(id, p) => trackSave(spoolSource.saveSpool(id, { extra: p })),
-		() => spool.extra
-	);
-	$effect(() => () => extraSaver.flush());
-
-	// A location is several fields, edited one at a time, and halfway through they can name a
-	// place the spool isn't going to (another printer slot, say). So they are saved together,
-	// once the focus leaves the location fields or after a pause.
-	const LOCATION_PAUSE_MS = 3000;
-	const locationSaver = makeExtraSaver(
-		() => spool.id,
-		(id, e) => inventory.patchSpool(id, { extra: e }),
-		(id, p) => void saveLocation(id, p),
-		() => spool.extra,
-		LOCATION_PAUSE_MS
-	);
-	$effect(() => () => locationSaver.flush());
-	const locationFieldNames = $derived(
-		new Set(
-			fields
-				.get('spool')
-				.filter((f) => f.location)
-				.map((f) => f.name)
-		)
-	);
-
-	async function saveLocation(id: number, extra: ExtraPatch) {
-		if (await slotGuard.allow(id, extra)) {
-			trackSave(spoolSource.saveSpool(id, { extra }));
-			return;
-		}
-		// Called off: show where the spool still is.
-		spoolSource.fetchSpool(id).catch((e) => console.error('Failed to reload the spool', e));
-	}
-	function changeExtra(key: string, json: string | undefined) {
-		const isLocation = fields.get('spool').some((f) => f.key === key && f.location);
-		(isLocation ? locationSaver : extraSaver).change(key, json);
-	}
-	function onExtraFocusOut(e: FocusEvent) {
-		const next = e.relatedTarget instanceof HTMLElement ? e.relatedTarget.getAttribute('aria-label') : null;
-		if (next === null || !locationFieldNames.has(next)) locationSaver.flush();
-	}
-
 	// --- scan a location label ------------------------------------------------
 	// Scanning a location label's QR moves the spool there (filling in the location
 	// fields when locations come from extra fields), then offers to mark the spool
@@ -350,7 +319,7 @@
 		return true;
 	}
 	async function assignLocation(id: number, name: string) {
-		if (name === spool.location) {
+		if (name === saved.location) {
 			toasts.info(m['spool.scanLocation.already']({ location: name }));
 			return;
 		}
@@ -366,9 +335,6 @@
 			toasts.error(m['spool.scanLocation.badPart']({ location: name, value: e.value, field: e.field }));
 			return;
 		}
-		extraSaver.flush();
-		// The scan replaces whatever was being typed into the location fields.
-		locationSaver.cancel();
 		if ('extra' in patch && !(await slotGuard.allow(id, patch.extra))) return;
 		try {
 			await trackSave(spoolSource.saveSpool(id, patch));
@@ -377,6 +343,8 @@
 			toasts.error(m['spool.scanLocation.failed']({ location: name }));
 			return;
 		}
+		// The scan replaces whatever was typed into the location fields.
+		edits.drop(['location'], 'extra' in patch ? Object.keys(patch.extra) : []);
 		toasts.success(m['spool.scanLocation.done']({ id: String(id), location: name }));
 		if (!confirm(m['spool.scanLocation.printLabel']({ id: String(id) }))) return;
 		try {
@@ -404,29 +372,28 @@
 	let changeFilamentOpen = $state(false);
 
 	let confirmLines = $derived(
-		spool.remaining > 0
+		saved.remaining > 0
 			? [
 					m['inspector.delete.spoolBody']({ id: spool.id, name: filament.name }),
-					m['inspector.delete.spoolRemaining']({ weight: weightAuto(spool.remaining) })
+					m['inspector.delete.spoolRemaining']({ weight: weightAuto(saved.remaining) })
 				]
 			: [m['inspector.delete.spoolBody']({ id: spool.id, name: filament.name })]
 	);
 
 	async function remove() {
 		deleting = true;
-		// The pending edit belongs to a spool that is about to stop existing.
-		saver.cancel();
-		extraSaver.cancel();
-		locationSaver.cancel();
 		try {
-			await spoolSource.deleteSpool(spool.id);
+			await spoolSource.deleteSpool(saved.id);
+			// Nothing left to save them to, so don't ask about them.
+			edits.drop();
 			toasts.success(m['inspector.delete.spoolDone']());
 			params.clearSelection();
 		} catch (e) {
 			console.error('Failed to delete spool', e);
 			if (classifyDeleteFailure(e) === 'gone') {
 				toasts.error(m['inspector.delete.errorGone']());
-				inventory.removeSpool(spool.id);
+				edits.drop();
+				inventory.removeSpool(saved.id);
 				params.clearSelection();
 			} else {
 				toasts.error(m['inspector.delete.errorUnknown']());
@@ -522,7 +489,7 @@
 
 	<ChangeFilamentModal
 		open={changeFilamentOpen}
-		{spool}
+		spool={saved}
 		current={filament}
 		onclose={() => (changeFilamentOpen = false)}
 	/>
@@ -560,14 +527,16 @@
 						bind:value={adjustVal}
 						unit={adjustInfo.unit}
 						step={0.01}
-						disabled={adjustBusy}
+						disabled={adjustBusy || weightEdited}
 						width="130px"
 					/>
-					<Button onclick={applyAdjust} disabled={adjustBusy}
+					<Button onclick={applyAdjust} disabled={adjustBusy || weightEdited}
 						>{adjustBusy ? m['inspector.applying']() : m['inspector.apply']()}</Button
 					>
 				</div>
-				{#if adjustError}
+				{#if weightEdited}
+					<span class="adj-help">{m['inspector.saveFirst']()}</span>
+				{:else if adjustError}
 					<span class="adj-error">{adjustError}</span>
 				{:else if adjustInfo.helpKey}
 					<span class="adj-help">{adjustInfo.helpKey()}</span>
@@ -578,102 +547,102 @@
 
 	<div class="grid">
 		<div class="col">
-			<SectionLabel>{m['library.section.spool']()}</SectionLabel>
-			<FieldGrid>
-				{#if settings.locationFromExtraFields}
-					<!-- Built by the server from the extra fields marked "Location"; read-only here. -->
-					<Field label={m['spool.fields.location']()} help={m['spool.locationComputed']()}>
-						<span class="computed-loc" class:none={!spool.location} title={m['spool.locationComputed']()}
-							>{spool.location || m['library.noLocation']()}</span
-						>
+			<EditFields {edits}>
+				<SectionLabel>{m['library.section.spool']()}</SectionLabel>
+				<FieldGrid>
+					{#if settings.locationFromExtraFields}
+						<!-- Built by the server from the extra fields marked "Location"; read-only here. -->
+						<Field label={m['spool.fields.location']()} help={m['spool.locationComputed']()}>
+							<span class="computed-loc" class:none={!spool.location} title={m['spool.locationComputed']()}
+								>{spool.location || m['library.noLocation']()}</span
+							>
+						</Field>
+					{:else}
+						<Field label={m['spool.fields.location']()} help={m['spool.fieldsHelp.location']()}>
+							<Combobox
+								value={spool.location}
+								placeholder={m['library.noLocation']()}
+								options={locationOptions}
+								underline
+								oninput={(v) => set({ location: v })}
+							/>
+						</Field>
+					{/if}
+					<Field label={m['spool.fields.lotNr']()} help={m['spool.fieldsHelp.lotNr']()}>
+						<EditableField value={spool.lot} mono oninput={(v) => set({ lot: v })} />
 					</Field>
-				{:else}
-					<Field label={m['spool.fields.location']()} help={m['spool.fieldsHelp.location']()}>
-						<Combobox
-							value={spool.location}
-							placeholder={m['library.noLocation']()}
-							options={locationOptions}
-							underline
-							oninput={(v) => set({ location: v })}
+					<!-- Blank in any of the three below means "follow the filament", which is
+				     what `onclear` restores; the placeholder is the value that then applies. -->
+					<Field label={m['spool.fields.weight']()} help={m['spool.fieldsHelp.weight']()}>
+						<NumberInput
+							dense
+							width="285px"
+							unit="g"
+							step={50}
+							min={0}
+							placeholder={m['inspector.defaultFrom.filament']({ value: String(filament.weight) })}
+							value={spool.initialOverride ?? ''}
+							onchange={(v) => set({ initial: v })}
+							onclear={() => set({ initial: undefined })}
+						/>
+						{#if weightOverride}<OverrideMark label={weightOverride} />{/if}
+					</Field>
+					<Field label={m['spool.fields.remainingWeight']()} help={m['spool.fieldsHelp.remainingWeight']()}>
+						<NumberInput
+							dense
+							width="285px"
+							unit="g"
+							step={1}
+							min={0}
+							value={Math.round(spool.remaining * 100) / 100}
+							onchange={(v) => set({ remaining: v })}
 						/>
 					</Field>
-				{/if}
-				<Field label={m['spool.fields.lotNr']()} help={m['spool.fieldsHelp.lotNr']()}>
-					<EditableField value={spool.lot} mono oninput={(v) => set({ lot: v })} />
-				</Field>
-				<!-- Blank in any of the three below means "follow the filament", which is
-				     what `onclear` restores; the placeholder is the value that then applies. -->
-				<Field label={m['spool.fields.weight']()} help={m['spool.fieldsHelp.weight']()}>
-					<NumberInput
-						dense
-						width="285px"
-						unit="g"
-						step={50}
-						min={0}
-						placeholder={m['inspector.defaultFrom.filament']({ value: String(filament.weight) })}
-						value={spool.initialOverride ?? ''}
-						onchange={(v) => setFullWeight(v)}
-						onclear={() => setFullWeight(undefined)}
-					/>
-					{#if weightOverride}<OverrideMark label={weightOverride} />{/if}
-				</Field>
-				<Field label={m['spool.fields.remainingWeight']()} help={m['spool.fieldsHelp.remainingWeight']()}>
-					<NumberInput
-						dense
-						width="285px"
-						unit="g"
-						step={1}
-						min={0}
-						value={Math.round(spool.remaining * 100) / 100}
-						onchange={(v) => setRemainingWeight(v)}
-					/>
-				</Field>
-				<Field label={m['spool.fields.spoolWeight']()} help={m['spool.fieldsHelp.spoolWeight']()}>
-					<NumberInput
-						dense
-						width="285px"
-						unit="g"
-						step={10}
-						min={0}
-						placeholder={filament.spoolWeight != null
-							? m['inspector.defaultFrom.filament']({ value: String(filament.spoolWeight) })
-							: '—'}
-						value={spool.spoolWeight ?? ''}
-						onchange={(v) => set({ spoolWeight: v })}
-						onclear={() => set({ spoolWeight: undefined })}
-					/>
-					{#if tareOverride}<OverrideMark label={tareOverride} />{/if}
-				</Field>
-				<Field label={m['spool.fields.price']()} help={m['spool.fieldsHelp.price']()}>
-					<NumberInput
-						dense
-						width="285px"
-						unit={settings.currencySymbol}
-						min={0}
-						placeholder={m['inspector.defaultFrom.filament']({
-							value: settings.formatPriceValue(filament.price)
-						})}
-						value={spool.price ?? ''}
-						onchange={(v) => set({ price: v })}
-						onclear={() => set({ price: undefined })}
-					/>
-					{#if priceOverride}<OverrideMark label={priceOverride} />{/if}
-				</Field>
-				<Field label={m['spool.fields.registered']()}>{spool.registeredLabel}</Field>
-				<Field label={m['spool.fields.firstUsed']()}>
-					<DateTimeField value={spool.firstUsed} oninput={(iso) => set({ firstUsed: iso })} />
-				</Field>
-				<Field label={m['spool.fields.lastUsed']()}>
-					<DateTimeField value={spool.lastUsed} oninput={(iso) => set({ lastUsed: iso })} />
-				</Field>
-				<Field label={m['spool.fields.comment']()}>
-					<EditableField value={spool.comment} linkify oninput={(v) => set({ comment: v })} />
-				</Field>
-			</FieldGrid>
+					<Field label={m['spool.fields.spoolWeight']()} help={m['spool.fieldsHelp.spoolWeight']()}>
+						<NumberInput
+							dense
+							width="285px"
+							unit="g"
+							step={10}
+							min={0}
+							placeholder={filament.spoolWeight != null
+								? m['inspector.defaultFrom.filament']({ value: String(filament.spoolWeight) })
+								: '—'}
+							value={spool.spoolWeight ?? ''}
+							onchange={(v) => set({ spoolWeight: v })}
+							onclear={() => set({ spoolWeight: undefined })}
+						/>
+						{#if tareOverride}<OverrideMark label={tareOverride} />{/if}
+					</Field>
+					<Field label={m['spool.fields.price']()} help={m['spool.fieldsHelp.price']()}>
+						<NumberInput
+							dense
+							width="285px"
+							unit={settings.currencySymbol}
+							min={0}
+							placeholder={m['inspector.defaultFrom.filament']({
+								value: settings.formatPriceValue(filament.price)
+							})}
+							value={spool.price ?? ''}
+							onchange={(v) => set({ price: v })}
+							onclear={() => set({ price: undefined })}
+						/>
+						{#if priceOverride}<OverrideMark label={priceOverride} />{/if}
+					</Field>
+					<Field label={m['spool.fields.registered']()}>{spool.registeredLabel}</Field>
+					<Field label={m['spool.fields.firstUsed']()}>
+						<DateTimeField value={spool.firstUsed} oninput={(iso) => set({ firstUsed: iso })} />
+					</Field>
+					<Field label={m['spool.fields.lastUsed']()}>
+						<DateTimeField value={spool.lastUsed} oninput={(iso) => set({ lastUsed: iso })} />
+					</Field>
+					<Field label={m['spool.fields.comment']()}>
+						<EditableField value={spool.comment} linkify oninput={(v) => set({ comment: v })} />
+					</Field>
+				</FieldGrid>
 
-			<div class="extra" onfocusout={onExtraFocusOut}>
-				<ExtraFieldsSection entity="spool" extra={spool.extra} onchange={changeExtra} manage />
-			</div>
+				<ExtraFieldsSection entity="spool" extra={spool.extra} onchange={edits.setExtra} manage />
+			</EditFields>
 
 			<TagsSection kind="spool" id={spool.id} tags={spool.tags} />
 		</div>
@@ -757,19 +726,20 @@
 			/>
 		</div>
 	</div>
+
+	<EditBar {edits} onsave={save} onduplicate={duplicate} duplicateDisabled={duplicating || !filament.id} />
 </div>
 
 <style>
-	/* Only there to notice the focus leaving; the section lays out as if it weren't. */
-	.extra {
-		display: contents;
-	}
 	.insp {
 		/* The two-column grid below needs to react to this panel's own width, not
 		   the viewport's — the library sidebar can leave it squeezed well before
 		   the window itself is narrow (e.g. Firefox drops the time-of-day segment
 		   from datetime-local inputs when their column gets too tight). */
 		container-type: inline-size;
+		display: flex;
+		flex-direction: column;
+		min-height: 100%;
 	}
 	.head {
 		display: flex;

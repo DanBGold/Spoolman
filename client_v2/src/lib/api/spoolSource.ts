@@ -464,6 +464,17 @@ class HttpSpoolSource {
 		const updated = await patchJson<Json>(`/vendor/${id}`, vendorPatchToApi(patch));
 		inventory.upsertVendor(mapVendor(updated));
 	}
+	/** Whether a manufacturer of this name exists, compared as `getOrCreateVendor` does. */
+	async vendorNameTaken(name: string): Promise<boolean> {
+		const wanted = name.trim().toLowerCase();
+		const all = await getJson<Json[]>('/vendor');
+		return all.some((v) => (v.name ?? '').trim().toLowerCase() === wanted);
+	}
+	async createVendor(draft: VendorPatch): Promise<Vendor> {
+		const created = mapVendor(await postJson<Json>('/vendor', vendorPatchToApi(draft)));
+		inventory.upsertVendor(created);
+		return created;
+	}
 	async createSpool(body: Json): Promise<Spool> {
 		const created = await postJson<Json>('/spool', body);
 		return cacheSpools([created])[0];

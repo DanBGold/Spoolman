@@ -6,6 +6,7 @@
 	// Leaving `onconfirm` unset turns it into an explain-only dialog — used when the
 	// action isn't possible at all and the user deserves the reason rather than an
 	// error toast after the fact.
+	import type { Snippet } from 'svelte';
 	import Button from './Button.svelte';
 	import X from '@lucide/svelte/icons/x';
 	import * as m from '$lib/paraglide/messages';
@@ -28,6 +29,10 @@
 		onalt?: () => void;
 		/** Disables the buttons while the request is in flight. */
 		busy?: boolean;
+		/** Disables only the confirm button, while something is missing. */
+		confirmDisabled?: boolean;
+		/** Shown below the lines, e.g. an input the action needs. */
+		children?: Snippet;
 	}
 
 	let {
@@ -41,7 +46,9 @@
 		cancelLabel,
 		confirmVariant = 'danger',
 		altLabel,
-		onalt
+		onalt,
+		confirmDisabled = false,
+		children
 	}: Props = $props();
 
 	let dialog = $state<HTMLDivElement | null>(null);
@@ -92,6 +99,7 @@
 				{#each lines as line (line)}
 					<p>{line}</p>
 				{/each}
+				{@render children?.()}
 			</div>
 			<div class="foot">
 				{#if onconfirm}
@@ -101,7 +109,7 @@
 					{#if onalt}
 						<Button variant="outline" disabled={busy} onclick={onalt}>{altLabel}</Button>
 					{/if}
-					<Button variant={confirmVariant} disabled={busy} onclick={onconfirm}>
+					<Button variant={confirmVariant} disabled={busy || confirmDisabled} onclick={onconfirm}>
 						{confirmLabel ?? m['buttons.delete']()}
 					</Button>
 				{:else}

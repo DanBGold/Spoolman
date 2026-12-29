@@ -165,7 +165,9 @@
 <AddSpoolModal
 	open={ui.addModalOpen}
 	presetFilamentId={ui.addModalFilamentId}
-	duplicateFilamentId={ui.addModalDuplicateId}
+	duplicateFilament={ui.addModalDuplicate}
+	duplicateSpool={ui.addModalSpool}
+	slotLeftOut={ui.addModalSlotLeftOut}
 	onclose={() => ui.closeAddModal()}
 />
 

@@ -164,9 +164,20 @@ Filament use isn't counted.
 fields, scanning a location label, adding a spool, dragging on the dashboard, or unarchiving) asks
 first: cancel, clear the old spool's location, or clear it and archive that spool. It applies to
 every listed printer, connected or not, when the location names a slot (the fourth field, or 0 in
-the third for the spool holder). The spool panel saves the location fields together, when the focus
-leaves them or after 3 s, so passing through another slot while editing doesn't count
+the third for the spool holder). The spool panel asks when Save is pressed, so passing through
+another slot while editing doesn't count
 (POST /api/v1/printer3d/occupants, `slotGuard.svelte.ts`).
+
+### Cancel, Save and Duplicate
+The spool, filament and manufacturer panels no longer save each edit as it is made. A bar at the
+bottom has **Cancel** (back to what is stored), **Save** (everything edited, as one change) and
+**Duplicate**. Showing something else, closing the panel or leaving the page with unsaved changes asks
+first. Edits are kept apart from the inventory cache (`library/panelEdits.svelte.ts`, `EditBar`,
+`EditFields`), so lists show the stored values until Save. Duplicating:
+- a **spool** opens the Add spools form filled in like it, as a full, unused one; its location is left
+  out when that is a printer slot.
+- a **filament** opens the Add spools form on a new filament like it (as before, from an icon).
+- a **manufacturer** asks for the new name, then adds it with the same details, without filaments.
 
 ### Editable remaining weight
 The spool panel has a **Remaining Weight** box below Spool Net Weight: weigh what is left and type
