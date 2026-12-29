@@ -17,6 +17,7 @@
 	import { spoolSource } from '$lib/api/spoolSource';
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
+	import { openSearchResult } from '$lib/library/params';
 	import type { EntityType } from '$lib/api/fields';
 	import { externalColors, externalDirection, type ExternalFilament } from '$lib/api/external';
 	import { ExternalSearch } from '$lib/api/externalSearch.svelte';
@@ -459,7 +460,13 @@
 				reset();
 				runSearch();
 			} else {
+				// Go on with the copy rather than the one it was made from. Read before
+				// close(), which clears what this form was opened for.
+				const spoolCopied = copiedSpoolId !== null;
+				const filamentCopied = duplicateFilament && cloneSource ? created : null;
 				close();
+				if (spoolCopied) openSearchResult('spool', String(added[0]));
+				else if (filamentCopied) openSearchResult('filament', filamentCopied.id);
 			}
 		} catch (e) {
 			console.error('Failed to add spools', e);

@@ -175,8 +175,9 @@ bottom has **Cancel** (back to what is stored), **Save** (everything edited, as 
 first. Edits are kept apart from the inventory cache (`library/panelEdits.svelte.ts`, `EditBar`,
 `EditFields`), so lists show the stored values until Save. Duplicating:
 - a **spool** opens the Add spools form filled in like it, as a full, unused one; its location is left
-  out when that is a printer slot.
+  out when that is a printer slot. Once added, the panel shows the new spool.
 - a **filament** opens the Add spools form on a new filament like it (as before, from an icon).
+  Once added, the panel shows the new filament.
 - a **manufacturer** asks for the new name, then adds it with the same details, without filaments.
 
 ### Editable remaining weight
