@@ -39,6 +39,8 @@
     "add.section.spoolSharedNote": "Weight, spool weight and price are also saved as the new filament’s defaults.",
     "add.spoolCopied": "Added spool {{ids}}.",
     "add.spoolCopyNote": "Copied from spool #{{id}}, as a full, unused spool. Change anything that’s different.",
+    "add.spoolCarriedNote": "Location, RFID and spool type start out as on spool #{{id}}, the last one you viewed.",
+    "add.spoolCarriedSlotNote": "RFID and spool type start out as on spool #{{id}}, the last one you viewed.",
     "add.spoolCopySlot": "Its location was left out, because a printer slot holds only one spool.",
     "add.spoolWeightPreset.cardboard": "Cardboard {{weight}} g",
     "add.spoolWeightPreset.plastic": "Plastic {{weight}} g",

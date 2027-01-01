@@ -188,6 +188,19 @@ first. Edits are kept apart from the inventory cache (`library/panelEdits.svelte
   Once added, the panel shows the new filament.
 - a **manufacturer** asks for the new name, then adds it with the same details, without filaments.
 
+### NONE in multi-choice fields
+In a multi-choice extra field (RFID), ticking a choice named **NONE** clears the others, and ticking
+any other choice clears NONE (`utils/choices.ts`).
+
+### New spools start like the last viewed one
+The Add spools form starts with the location, RFID (`rfid`) and spool type (`spool_type`) of the
+spool whose panel was open last on that device (`library/lastViewed.ts`), with a note saying which.
+The location is left out when it is a printer slot. Duplicating still copies the chosen spool.
+
+### Fill level on new spools
+Adding a spool offers only **Full** or **Remaining Weight** as the fill level (upstream also has
+used and measured weight).
+
 ### Editable remaining weight
 The spool panel has a **Remaining Weight** box below Spool Net Weight: weigh what is left and type
 it in, and the used weight and gauge follow (used = full weight - remaining). It saves like the

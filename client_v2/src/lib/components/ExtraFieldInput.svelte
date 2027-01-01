@@ -6,6 +6,7 @@
 	import LinkedText from './LinkedText.svelte';
 	import { formatDateTime } from '$lib/utils/datetime';
 	import { numericInput, parseDecimal } from '$lib/utils/numeric';
+	import { toggledChoices } from '$lib/utils/choices';
 	import * as m from '$lib/paraglide/messages';
 
 	interface Props {
@@ -85,7 +86,7 @@
 	// Multi-choice
 	let selected = $derived(Array.isArray(parsed) ? (parsed as string[]) : []);
 	function toggleChoice(choice: string, checked: boolean) {
-		const next = checked ? [...selected, choice] : selected.filter((c) => c !== choice);
+		const next = toggledChoices(selected, choice, checked);
 		emit(next.length ? next : undefined);
 	}
 </script>

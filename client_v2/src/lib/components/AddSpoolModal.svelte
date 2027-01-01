@@ -18,10 +18,12 @@
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { fields } from '$lib/stores/fields.svelte';
 	import { openSearchResult } from '$lib/library/params';
+	import { lastViewedSpoolId, withCarriedFields } from '$lib/library/lastViewed';
+	import { findOccupants } from '$lib/api/printer3d';
 	import type { EntityType } from '$lib/api/fields';
 	import { externalColors, externalDirection, type ExternalFilament } from '$lib/api/external';
 	import { ExternalSearch } from '$lib/api/externalSearch.svelte';
-	import { roundGrams, weightAuto } from '$lib/utils/format';
+	import { weightAuto } from '$lib/utils/format';
 	import { numErr } from '$lib/utils/validate';
 	import { parseDecimal } from '$lib/utils/numeric';
 	import {
@@ -153,7 +155,7 @@
 		if (open && !initialized) {
 			initialized = true;
 			runSearch();
-			fields.ensure('spool');
+			void loadCarried();
 			fields.ensure('filament');
 			fields.ensure('vendor');
 			spoolSource
@@ -182,7 +184,7 @@
 	});
 
 	// --- spool form ---------------------------------------------------------
-	type FillMode = 'full' | 'used' | 'remaining' | 'measured';
+	type FillMode = 'full' | 'remaining';
 	let count = $state('1');
 	let countN = $derived(Math.max(1, Math.floor(Number(count) || 1)));
 	let netWeight = $state('');
@@ -201,11 +203,46 @@
 	let lastUsed = $state<string | undefined>(undefined);
 	let extraValues = $state<Extra>({});
 
+	// The spool looked at last, whose location, RFID and spool type a new spool starts with.
+	// Without its location when that is a printer slot, which holds one spool.
+	let carried = $state.raw<{ spool: Spool; slotLeftOut: boolean } | null>(null);
+	// Extra fields filled in by hand since the form was started.
+	let editedExtra: string[] = [];
+
+	async function loadCarried() {
+		carried = null;
+		const id = lastViewedSpoolId();
+		if (!fields.isLoaded('spool')) await fields.load('spool');
+		if (id === null) return;
+		try {
+			const spool = inventory.spoolById(id) ?? (await spoolSource.fetchSpool(id));
+			if (!spool) return;
+			const slotLeftOut = await findOccupants(null, spool.extra).then(
+				(found) => found.spools.length > 0,
+				() => false // then adding it asks about the slot
+			);
+			// Closed, or opened again, while this was on its way.
+			if (!open || lastViewedSpoolId() !== id) return;
+			carried = { spool, slotLeftOut };
+			// The form can already be on screen: fill in what hasn't been touched.
+			if (step === 2 && copiedSpoolId === null) applyCarried();
+		} catch (e) {
+			console.error('Failed to load the last viewed spool', e);
+		}
+	}
+	function applyCarried() {
+		if (!carried) return;
+		const { spool, slotLeftOut } = carried;
+		if (!settings.locationFromExtraFields && !location) location = spool.location;
+		extraValues = withCarriedFields(extraValues, spool.extra, fields.get('spool'), {
+			location: !slotLeftOut,
+			keep: editedExtra
+		});
+	}
+
 	const FILL_MODES: { key: FillMode; labelKey: () => string }[] = [
 		{ key: 'full', labelKey: m['add.fill.full'] },
-		{ key: 'used', labelKey: m['spool.fields.usedWeight'] },
-		{ key: 'remaining', labelKey: m['spool.fields.remainingWeight'] },
-		{ key: 'measured', labelKey: m['spool.fields.measuredWeight'] }
+		{ key: 'remaining', labelKey: m['spool.fields.remainingWeight'] }
 	];
 	// Ballpark empty-spool weights, offered in the Spool Weight help for people who
 	// have no idea what to put there. Deliberately round: they're a starting point
@@ -220,16 +257,6 @@
 	// Listed by size rather than popularity so the row reads as a scale; anything
 	// else is still typed into the field next to them.
 	const NET_WEIGHT_PRESETS = [250, 500, 750, 1000, 2000, 3000];
-
-	let fillHelp = $derived(
-		fillMode === 'used'
-			? m['spool.fieldsHelp.usedWeight']()
-			: fillMode === 'remaining'
-				? m['spool.fieldsHelp.remainingWeight']()
-				: fillMode === 'measured'
-					? m['spool.fieldsHelp.measuredWeight']()
-					: ''
-	);
 
 	/** `current` with a default filled in for every field it doesn't already carry. */
 	function withDefaults(entity: EntityType, current: Extra): Extra {
@@ -247,7 +274,8 @@
 		fields.get('filament');
 		fields.get('vendor');
 		untrack(() => {
-			extraValues = withDefaults('spool', extraValues);
+			// Once carried over, a location part left empty is meant to be.
+			if (!carried) extraValues = withDefaults('spool', extraValues);
 			filamentExtra = withDefaults('filament', filamentExtra);
 			vendorExtra = withDefaults('vendor', vendorExtra);
 		});
@@ -260,6 +288,7 @@
 		return next;
 	}
 	function setExtra(key: string, json: string | undefined) {
+		editedExtra.push(key);
 		extraValues = setExtraOn(extraValues, key, json);
 	}
 	function setFilamentExtra(key: string, json: string | undefined) {
@@ -285,7 +314,9 @@
 		fillWeight = '';
 		firstUsed = undefined;
 		lastUsed = undefined;
+		editedExtra = [];
 		extraValues = withDefaults('spool', {});
+		applyCarried();
 		// Every route into step 2 lands here, so this is where the form goes quiet
 		// again: pick a different filament and you start over, not mid-argument.
 		clearValidation();
@@ -424,8 +455,6 @@
 			}
 
 			const n = countN;
-			const net = parseDecimal(netWeight) ?? 0;
-			const spool = parseDecimal(spoolWeight) ?? 0;
 			const body: Record<string, unknown> = {
 				filament_id: filamentId,
 				initial_weight: parseDecimal(netWeight) ?? undefined,
@@ -435,13 +464,7 @@
 				lot_nr: lot.trim() || undefined,
 				comment: comment.trim() || undefined
 			};
-			if (fillMode === 'used') body.used_weight = parseDecimal(fillWeight) ?? undefined;
-			else if (fillMode === 'remaining') body.remaining_weight = parseDecimal(fillWeight) ?? undefined;
-			else if (fillMode === 'measured' && parseDecimal(fillWeight) !== null)
-				// Rounded, because this subtraction is where float dust gets born: weighing a full
-				// 1000 g spool on a 128.11 g core gives 1000 + 128.11 − 1128.11 = 2.3e-13, and a
-				// spool created with that much used is not an unused spool any more (#986).
-				body.used_weight = roundGrams(Math.max(0, net + spool - (parseDecimal(fillWeight) ?? 0)));
+			if (fillMode === 'remaining') body.remaining_weight = parseDecimal(fillWeight) ?? undefined;
 			if (firstUsed) body.first_used = firstUsed;
 			if (lastUsed) body.last_used = lastUsed;
 			if (Object.keys(extraValues).length) body.extra = extraValues;
@@ -488,23 +511,12 @@
 		e.spoolWeight = numErr(spoolWeight, { min: 0 });
 		e.price = numErr(price, { min: 0 });
 		if (fillMode !== 'full') {
-			// Cross-check the fill amount against the net/empty-spool weights above.
-			// Only applies the upper bound when those weights are themselves valid so
-			// we don't cascade an unrelated error into this field.
+			// What is left can't be more than the net weight above. Only applies the
+			// upper bound when that weight is itself valid so we don't cascade an
+			// unrelated error into this field.
 			const netN = parseDecimal(netWeight);
 			const netValid = netN !== null && netN > 0;
-			const spoolN = parseDecimal(spoolWeight) ?? 0;
-			if (fillMode === 'measured') {
-				// Weight on the scale = filament left + empty spool, so it can be at most
-				// net+spool (full) and at least the empty-spool weight (nothing left).
-				e.fillWeight = numErr(fillWeight, {
-					min: spoolN,
-					max: netValid ? netN + spoolN : undefined
-				});
-			} else {
-				// used/remaining are amounts of filament, capped at the net weight.
-				e.fillWeight = numErr(fillWeight, { min: 0, max: netValid ? netN : undefined });
-			}
+			e.fillWeight = numErr(fillWeight, { min: 0, max: netValid ? netN : undefined });
 		}
 		// Drop empty (no-error) entries.
 		for (const k of Object.keys(e)) if (!e[k]) delete e[k];
@@ -718,7 +730,15 @@
 							{#if slotLeftOut}{m['add.spoolCopySlot']()}{/if}
 						</div>
 					{:else}
-						<div class="ent-note">{m['add.section.spoolNote']()}</div>
+						<div class="ent-note">
+							{m['add.section.spoolNote']()}
+							{#if carried?.slotLeftOut}
+								{m['add.spoolCarriedSlotNote']({ id: String(carried.spool.id) })}
+								{m['add.spoolCopySlot']()}
+							{:else if carried}
+								{m['add.spoolCarriedNote']({ id: String(carried.spool.id) })}
+							{/if}
+						</div>
 					{/if}
 					{#if creating}
 						<!-- Weight, spool weight and price below are written to the new filament as
@@ -823,7 +843,7 @@
 									ariaLabel={m['add.fillLevel']()}
 								/>
 								<span class="fill-help" class:is-error={!!err('fillWeight')}
-									>{err('fillWeight') || fillHelp}</span
+									>{err('fillWeight') || m['spool.fieldsHelp.remainingWeight']()}</span
 								>
 							</div>
 						{/if}

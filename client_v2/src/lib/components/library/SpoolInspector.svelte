@@ -43,6 +43,7 @@
 	import { toasts } from '$lib/stores/toasts.svelte';
 	import { trackSave } from '$lib/utils/autosave';
 	import { withSpoolEdits } from '$lib/library/spoolEdits';
+	import { rememberViewedSpool } from '$lib/library/lastViewed';
 	import { PanelEdits, editsToPatch } from '$lib/library/panelEdits.svelte';
 	import EditBar from './EditBar.svelte';
 	import EditFields from './EditFields.svelte';
@@ -53,6 +54,9 @@
 	import * as m from '$lib/paraglide/messages';
 
 	let { spool: saved }: { spool: Spool } = $props();
+
+	// New spools start out with this one's location, RFID and spool type.
+	$effect(() => rememberViewedSpool(saved.id));
 
 	const MISSING_FIL: Filament = {
 		id: '',
