@@ -22,8 +22,11 @@
 		ondecode?: (text: string) => boolean;
 		title?: string;
 		hint?: string;
+		/** For scanning several codes in a row: where things stand, and what the last scan did. */
+		status?: string;
+		notice?: { text: string; error: boolean } | null;
 	}
-	let { open, onclose, ondecode, title, hint }: Props = $props();
+	let { open, onclose, ondecode, title, hint, status, notice }: Props = $props();
 
 	let video = $state<HTMLVideoElement | null>(null);
 	let error = $state<string | null>(null);
@@ -219,6 +222,10 @@
 			</div>
 
 			<p class="hint">{hint ?? m['scanner.description']()}</p>
+			{#if status}
+				<p class="status">{status}</p>
+				<p class="notice" class:error={notice?.error} role="status">{notice?.text ?? ''}</p>
+			{/if}
 
 			<div class="stage">
 				<video bind:this={video} playsinline></video>
@@ -298,6 +305,21 @@
 		margin: 0;
 		font-size: 12.5px;
 		color: var(--text-muted);
+	}
+	.status,
+	.notice {
+		padding: 8px 20px 0;
+		margin: 0;
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.notice {
+		padding-top: 4px;
+		min-height: 24px;
+		font-weight: 400;
+	}
+	.notice.error {
+		color: var(--danger-soft);
 	}
 	.stage {
 		position: relative;

@@ -72,6 +72,14 @@ A **Report Designer** modelled on the Label Designer, with saved designs (stored
   shows a "To print" badge and a **To print (n)** quick-select, and drops a spool from the list
   once its label is printed or saved, or when it is unticked.
 
+### Bulk Location (Utilities)
+Utilities > Bulk Location moves several spools to one location. Scan or enter the location, then the
+spools; the camera stays on between scans. A handheld scanner works too: either box takes a location
+or a spool code. Save (after a confirmation) moves every listed spool and clears the list; Cancel
+(also confirmed) clears the form. Another location while spools are listed asks to save them first and
+then continues there, or to change only the location. Spools that couldn't be moved stay listed. A
+printer slot takes one spool. Code: `routes/utilities/bulk-location`, `utils/bulkScan.ts`.
+
 ### Print on the server's printer from any device
 - Labels and reports get a **Print on <printer>** button: the browser sends the same page it
   would print, the server renders it to PDF with a [Gotenberg](https://gotenberg.dev)

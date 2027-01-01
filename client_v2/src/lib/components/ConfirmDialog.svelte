@@ -186,6 +186,7 @@
 		margin-bottom: 0;
 	}
 	.foot {
+		flex-wrap: wrap;
 		display: flex;
 		justify-content: flex-end;
 		gap: 8px;
