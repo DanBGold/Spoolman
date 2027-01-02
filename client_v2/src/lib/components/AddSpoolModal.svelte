@@ -19,7 +19,7 @@
 	import { fields } from '$lib/stores/fields.svelte';
 	import { openSearchResult } from '$lib/library/params';
 	import { lastViewedSpoolId, withCarriedFields } from '$lib/library/lastViewed';
-	import { findOccupants } from '$lib/api/printer3d';
+	import { withoutPrinterSlot } from '$lib/api/printer3d';
 	import type { EntityType } from '$lib/api/fields';
 	import { externalColors, externalDirection, type ExternalFilament } from '$lib/api/external';
 	import { ExternalSearch } from '$lib/api/externalSearch.svelte';
@@ -204,40 +204,36 @@
 	let extraValues = $state<Extra>({});
 
 	// The spool looked at last, whose location, RFID and spool type a new spool starts with.
-	// Without its location when that is a printer slot, which holds one spool.
-	let carried = $state.raw<{ spool: Spool; slotLeftOut: boolean } | null>(null);
+	// `extra` comes without its location when that is a printer slot (`inSlot`).
+	let carried = $state.raw<{ spool: Spool; extra: Extra; inSlot: boolean } | null>(null);
 	// Extra fields filled in by hand since the form was started.
 	let editedExtra: string[] = [];
 
+	/** Look up the last viewed spool and, if the spool form is already showing, start it from that spool. */
 	async function loadCarried() {
 		carried = null;
 		const id = lastViewedSpoolId();
-		if (!fields.isLoaded('spool')) await fields.load('spool');
-		if (id === null) return;
+		await fields.ensure('spool'); // applyCarried goes by the definitions
+		if (id === null || !fields.isLoaded('spool')) return;
 		try {
 			const spool = inventory.spoolById(id) ?? (await spoolSource.fetchSpool(id));
 			if (!spool) return;
-			const slotLeftOut = await findOccupants(null, spool.extra).then(
-				(found) => found.spools.length > 0,
-				() => false // then adding it asks about the slot
-			);
-			// Closed, or opened again, while this was on its way.
-			if (!open || lastViewedSpoolId() !== id) return;
-			carried = { spool, slotLeftOut };
+			const { extra, slotLeftOut } = await withoutPrinterSlot(spool.extra);
+			// Closed, opened again, or already being added while this was on its way.
+			if (!open || submitting || lastViewedSpoolId() !== id) return;
+			carried = { spool, extra, inSlot: slotLeftOut };
 			// The form can already be on screen: fill in what hasn't been touched.
 			if (step === 2 && copiedSpoolId === null) applyCarried();
 		} catch (e) {
 			console.error('Failed to load the last viewed spool', e);
 		}
 	}
+
+	/** Put the last viewed spool's location, RFID and spool type in the form, except where edited by hand. */
 	function applyCarried() {
 		if (!carried) return;
-		const { spool, slotLeftOut } = carried;
-		if (!settings.locationFromExtraFields && !location) location = spool.location;
-		extraValues = withCarriedFields(extraValues, spool.extra, fields.get('spool'), {
-			location: !slotLeftOut,
-			keep: editedExtra
-		});
+		if (!settings.locationFromExtraFields && !location) location = carried.spool.location;
+		extraValues = withCarriedFields(extraValues, carried.extra, fields.get('spool'), editedExtra);
 	}
 
 	const FILL_MODES: { key: FillMode; labelKey: () => string }[] = [
@@ -510,7 +506,7 @@
 		e.netWeight = numErr(netWeight, { gt: 0 });
 		e.spoolWeight = numErr(spoolWeight, { min: 0 });
 		e.price = numErr(price, { min: 0 });
-		if (fillMode !== 'full') {
+		if (fillMode === 'remaining') {
 			// What is left can't be more than the net weight above. Only applies the
 			// upper bound when that weight is itself valid so we don't cascade an
 			// unrelated error into this field.
@@ -732,11 +728,14 @@
 					{:else}
 						<div class="ent-note">
 							{m['add.section.spoolNote']()}
-							{#if carried?.slotLeftOut}
-								{m['add.spoolCarriedSlotNote']({ id: String(carried.spool.id) })}
-								{m['add.spoolCopySlot']()}
-							{:else if carried}
-								{m['add.spoolCarriedNote']({ id: String(carried.spool.id) })}
+							{#if carried}
+								{@const id = String(carried.spool.id)}
+								{#if carried.inSlot}
+									{m['add.spoolCarriedSlotNote']({ id })}
+									{m['add.spoolCopySlot']()}
+								{:else}
+									{m['add.spoolCarriedNote']({ id })}
+								{/if}
 							{/if}
 						</div>
 					{/if}
@@ -830,7 +829,7 @@
 								>
 							{/each}
 						</div>
-						{#if fillMode !== 'full'}
+						{#if fillMode === 'remaining'}
 							<div class="fill-input" data-field="fillWeight" onfocusout={() => touch('fillWeight')}>
 								<NumberInput
 									bind:value={fillWeight}

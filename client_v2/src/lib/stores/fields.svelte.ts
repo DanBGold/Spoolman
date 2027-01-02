@@ -31,9 +31,9 @@ class Fields {
 		return this.loaded.includes(entity);
 	}
 
-	/** Load once (idempotent). */
-	ensure(entity: EntityType) {
-		if (!this.loaded.includes(entity)) void this.load(entity);
+	/** Load once (idempotent). Resolves when the definitions are in, or failed to load. */
+	async ensure(entity: EntityType) {
+		if (!this.loaded.includes(entity)) await this.load(entity);
 	}
 
 	async load(entity: EntityType) {

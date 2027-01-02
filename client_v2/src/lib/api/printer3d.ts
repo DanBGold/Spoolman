@@ -1,4 +1,5 @@
 import { getJson, postJson } from './http';
+import type { Extra } from '$lib/types';
 
 // The connected 3D printers (/api/v1/printer3d): what the server last saw of each, the
 // filament it sent or counted, and sending a printer's spools on request.
@@ -50,6 +51,22 @@ export function findOccupants(
 	extra: Record<string, string | null>
 ): Promise<Occupants> {
 	return postJson<Occupants>('/printer3d/occupants', { spool_id: spoolId, extra });
+}
+
+/**
+ * `extra` for a new spool, without its location if that is a printer slot, since a slot
+ * holds one spool. Kept whole when that can't be checked: adding the spool asks.
+ */
+export async function withoutPrinterSlot(extra: Extra): Promise<{ extra: Extra; slotLeftOut: boolean }> {
+	try {
+		const found = await findOccupants(null, extra);
+		if (!found.printer) return { extra, slotLeftOut: false };
+		const rest = Object.entries(extra).filter(([key]) => !found.location_fields.includes(key));
+		return { extra: Object.fromEntries(rest), slotLeftOut: true };
+	} catch (e) {
+		console.error('Failed to check the printer slot', e);
+		return { extra, slotLeftOut: false };
+	}
 }
 
 export function getPrinter3dStatus(signal?: AbortSignal): Promise<Printer3dStatus> {

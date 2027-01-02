@@ -33,16 +33,16 @@ describe('withCarriedFields', () => {
 	it('keeps the defaults for what the spool does not have', () => {
 		expect(withCarriedFields(DEFAULTS, {}, DEFS)).toEqual(DEFAULTS);
 	});
-	it('can leave the location out', () => {
-		const from = { room: '"K3"', rack: '"1"', spool_type: '"Fixed"' };
-		expect(withCarriedFields(DEFAULTS, from, DEFS, { location: false })).toEqual({
+	it('leaves the location alone when the spool has none', () => {
+		const from = { spool_type: '"Fixed"' };
+		expect(withCarriedFields(DEFAULTS, from, DEFS)).toEqual({
 			...DEFAULTS,
 			spool_type: '"Fixed"'
 		});
 	});
 	it('leaves alone what was already filled in', () => {
 		const from = { room: '"B"', rack: '"2"', rfid: '["Creality"]', spool_type: '"Fixed"' };
-		expect(withCarriedFields(DEFAULTS, from, DEFS, { keep: ['room', 'rfid'] })).toEqual({
+		expect(withCarriedFields(DEFAULTS, from, DEFS, ['room', 'rfid'])).toEqual({
 			...DEFAULTS,
 			spool_type: '"Fixed"'
 		});

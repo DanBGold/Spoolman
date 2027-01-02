@@ -2,6 +2,7 @@
 	/* eslint-disable svelte/no-navigation-without-resolve --
 	   Every href below comes from a src/lib/library/params.ts helper, which already
 	   resolves against the deploy base path; resolving again would double-apply it. */
+	import { onMount } from 'svelte';
 	import Swatch from '../Swatch.svelte';
 	import Button from '../Button.svelte';
 	import ConfirmDialog from '../ConfirmDialog.svelte';
@@ -47,7 +48,7 @@
 	import { PanelEdits, editsToPatch } from '$lib/library/panelEdits.svelte';
 	import EditBar from './EditBar.svelte';
 	import EditFields from './EditFields.svelte';
-	import { findOccupants } from '$lib/api/printer3d';
+	import { withoutPrinterSlot } from '$lib/api/printer3d';
 	import { ui } from '$lib/stores/ui.svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -56,7 +57,7 @@
 	let { spool: saved }: { spool: Spool } = $props();
 
 	// New spools start out with this one's location, RFID and spool type.
-	$effect(() => rememberViewedSpool(saved.id));
+	onMount(() => rememberViewedSpool(saved.id));
 
 	const MISSING_FIL: Filament = {
 		id: '',
@@ -234,22 +235,10 @@
 		edits.leaveField();
 		if (duplicating) return;
 		duplicating = true;
-		const copy: Spool = { ...spool, extra: { ...spool.extra } };
-		let slotLeftOut = false;
-		try {
-			// A printer slot holds one spool, and this one is in it.
-			const found = await findOccupants(null, copy.extra);
-			if (found.spools.length) {
-				for (const key of found.location_fields) delete copy.extra[key];
-				slotLeftOut = true;
-			}
-		} catch (e) {
-			// Then the add form asks about the slot when the spool is added.
-			console.error('Failed to check the printer slot', e);
-		} finally {
-			duplicating = false;
-		}
-		ui.openDuplicateSpoolModal(copy, slotLeftOut);
+		const copied = spool;
+		const { extra, slotLeftOut } = await withoutPrinterSlot({ ...copied.extra });
+		duplicating = false;
+		ui.openDuplicateSpoolModal({ ...copied, extra }, slotLeftOut);
 	}
 
 	function resetAdjustInput() {

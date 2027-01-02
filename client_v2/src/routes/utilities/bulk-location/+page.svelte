@@ -39,7 +39,7 @@
 
 	let spoolInput = $state<HTMLInputElement | null>(null);
 
-	$effect(() => fields.ensure('spool'));
+	$effect(() => void fields.ensure('spool'));
 	let ready = $derived(settings.loaded && (!settings.locationFromExtraFields || fields.isLoaded('spool')));
 	let empty = $derived(!location && !locationText.trim() && !spoolText.trim() && ids.length === 0);
 
